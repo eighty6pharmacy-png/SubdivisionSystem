@@ -976,10 +976,12 @@ async function initGISMap(mapElementId, options = {}) {
             if (v.type === 'fitBounds' && v.bounds) {
                 map.fitBounds(v.bounds, v.opts || { padding: [45, 45] });
             } else if (v.type === 'setView' && v.center) {
-                map.setView(v.center, v.zoom, Object.assign({ animate: false }, v.opts || {}));
+                map.setView(v.center, v.zoom, Object.assign({ animate: false, reset: true }, v.opts || {}));
             } else if (v.type === 'panTo' && v.center) {
                 map.panTo(v.center, Object.assign({ animate: false }, v.opts || {}));
             }
+        } else {
+            map.setView(map.getCenter(), map.getZoom(), { animate: false, reset: true });
         }
         if (activeTileLayer && typeof activeTileLayer.redraw === 'function') {
             activeTileLayer.redraw();
@@ -1839,9 +1841,6 @@ async function initGISMap(mapElementId, options = {}) {
                             <span class="nav-pulse-dot"></span> <span id="hudBadgeText">Connecting to GPS...</span>
                         </div>
                         <div class="hud-top-actions">
-                            <button type="button" id="hudAltRouteBtn" class="hud-alt-route-btn" style="display:none;" title="Switch to alternative route">
-                                ⇄ Alt Route
-                            </button>
                             <button type="button" id="hudRecenterBtn" class="hud-recenter-btn" title="Center map on your location">
                                 🎯 Recenter
                             </button>
@@ -2166,7 +2165,7 @@ async function initGISMap(mapElementId, options = {}) {
                 if (bottomBar) bottomBar.classList.toggle('is-visible', active);
                 if (startBtn) {
                     startBtn.classList.toggle('is-active', active);
-                    startBtn.innerHTML = active ? '⏹ Stop' : '🧭 Start';
+                    startBtn.textContent = active ? 'Stop' : 'Start';
                 }
 
                 if (active) {
@@ -3198,9 +3197,6 @@ async function initGISMap(mapElementId, options = {}) {
                     connectSameSegmentSnaps(gateSnap, destSnap, tempGraph);
                     
                     const pathIds = (gateSnap && destSnap) ? tempGraph.dijkstra(gateSnap.nodeId, destSnap.nodeId) : [];
-                    const internalAltIdsList = (gateSnap && destSnap && typeof tempGraph.alternativePaths === 'function')
-                        ? tempGraph.alternativePaths(gateSnap.nodeId, destSnap.nodeId, 2)
-                        : ((gateSnap && destSnap) ? [tempGraph.alternativePath(gateSnap.nodeId, destSnap.nodeId)].filter(p => p && p.length > 0) : []);
 
                     const internalRoadLatLngs = [];
                     if (pathIds && pathIds.length > 0) {
@@ -3211,10 +3207,6 @@ async function initGISMap(mapElementId, options = {}) {
                     } else if (gateSnap && destSnap) {
                         internalRoadLatLngs.push(gateSnap.point, destSnap.point);
                     }
-
-                    const internalAltLatLngsList = internalAltIdsList
-                        .map(ids => ids.map(id => coordinatesMap.get(id)).filter(Boolean))
-                        .filter(pts => pts.length > 1);
 
                     const osrmTarget = internalRoadLatLngs.length > 0 ? internalRoadLatLngs[0] : highwayEntryCoord;
                     if (!initialLiveRouteRendered) {
@@ -3259,7 +3251,7 @@ async function initGISMap(mapElementId, options = {}) {
                     const internalPrimaryDist = calcPathDist(internalRoadLatLngs);
                     const highwayRouteEntries = [];
 
-                    // Build up to 3 Google Maps-style route options
+                    // Build only genuine OSRM highway route options (1-3 routes, no synthetic detours)
                     osrmRoutes.forEach((hwyR, idx) => {
                         const intPts = internalRoadLatLngs;
                         const intDist = internalPrimaryDist;
@@ -3278,31 +3270,6 @@ async function initGISMap(mapElementId, options = {}) {
                             internalPts: intPts
                         });
                     });
-
-                    // If OSRM returned fewer than 3 highway options, supplement with internal subdivision alternative streets
-                    if (highwayRouteEntries.length < 3 && osrmRoutes.length > 0 && internalAltLatLngsList.length > 0) {
-                        const primaryHwy = osrmRoutes[0];
-                        const hwyDist = Number.isFinite(primaryHwy.distance) ? primaryHwy.distance : calcPathDist(primaryHwy.latlngs || []);
-                        const hwyDur = Number.isFinite(primaryHwy.duration) ? primaryHwy.duration : (hwyDist / 8.33);
-                        const hwySteps = Array.isArray(primaryHwy.steps) ? primaryHwy.steps : [];
-
-                        for (let i = 0; i < internalAltLatLngsList.length && highwayRouteEntries.length < 3; i++) {
-                            const altIntPts = internalAltLatLngsList[i];
-                            const altIntDist = calcPathDist(altIntPts);
-                            const mergedLatLngs = mergeHighwayAndInternal(primaryHwy.latlngs, altIntPts);
-                            const totalDuration = estimateGoogleMapsDuration(hwyDur, hwyDist, altIntDist, 0, hwySteps.length);
-                            const altNum = highwayRouteEntries.length;
-                            highwayRouteEntries.push({
-                                latlngs: mergedLatLngs,
-                                duration: totalDuration,
-                                durationText: fmtTime(totalDuration),
-                                label: `Alternative Route ${altNum}`,
-                                hwyDistance: hwyDist,
-                                hwySteps: hwySteps,
-                                internalPts: altIntPts
-                            });
-                        }
-                    }
 
                     routingLayerGroup.clearLayers();
                     osrmLayerGroup.clearLayers();

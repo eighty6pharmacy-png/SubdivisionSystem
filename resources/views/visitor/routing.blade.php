@@ -16,7 +16,7 @@
         </div>
         <div class="route-bar-actions">
             <button type="button" id="btnStartNav" onclick="toggleStartNavigation()" class="btn-start-nav" title="Start turn-by-turn directions">
-                🧭 Start
+                Start
             </button>
             <button type="button" id="btnCollapseUi" onclick="toggleNavUiCollapse()" class="btn-directions-toggle" title="Toggle directions & steps">
                 <span id="collapseLabel">Steps</span> <span id="collapseIcon">▼</span>
@@ -48,9 +48,6 @@
                 <span class="nav-pulse-dot"></span> <span id="hudBadgeText">Connecting to GPS...</span>
             </div>
             <div class="hud-top-actions">
-                <button type="button" id="hudAltRouteBtn" class="hud-alt-route-btn" style="display:none;" title="Switch alternative route">
-                    ⇄ Alt Route
-                </button>
                 <button type="button" id="hudRecenterBtn" class="hud-recenter-btn" title="Center map on your location">
                     🎯 Recenter
                 </button>

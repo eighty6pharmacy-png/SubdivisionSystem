@@ -16,6 +16,19 @@
         background: #f8fafc;
         position: relative;
     }
+    .pass-container.is-overlay {
+        position: fixed;
+        inset: 0;
+        min-height: 100vh;
+        z-index: 3000;
+        overflow-y: auto;
+        background: #f8fafc;
+        align-items: flex-start;
+        padding: 32px 16px;
+    }
+    .pass-container.is-overlay .pass-card {
+        margin: auto;
+    }
     .pass-card {
         background: #ffffff;
         border: 1px solid #e2e8f0;
@@ -66,7 +79,7 @@
     }
     .pass-info-grid {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: 12px;
         margin-bottom: 24px;
         text-align: left;
@@ -76,6 +89,8 @@
         border: 1px solid #f1f5f9;
         border-radius: 12px;
         padding: 10px 14px;
+        min-width: 0;
+        overflow: hidden;
     }
     .pass-info-label {
         font-size: 10px;
@@ -89,9 +104,10 @@
         font-weight: 700;
         color: #0f172a;
         margin-top: 2px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        line-height: 1.3;
+        white-space: normal;
+        word-break: break-word;
+        overflow-wrap: anywhere;
     }
     .waiting-indicator {
         display: inline-flex;
@@ -240,10 +256,10 @@
             </div>
             <div class="route-bar-actions">
                 <button type="button" onclick="showPassCard()" class="btn-pin-pill" title="View Gate Pass & PIN">
-                    🎟️ PIN
+                    PIN
                 </button>
                 <button type="button" id="btnStartNav" onclick="toggleStartNavigation()" class="btn-start-nav" title="Start turn-by-turn directions">
-                    🧭 Start
+                    Start
                 </button>
                 <button type="button" id="btnCollapseUi" onclick="toggleNavUiCollapse()" class="btn-directions-toggle" title="Toggle directions & steps">
                     <span id="collapseLabel">Steps</span> <span id="collapseIcon">▼</span>
@@ -275,9 +291,6 @@
                     <span class="nav-pulse-dot"></span> <span id="hudBadgeText">Connecting to GPS...</span>
                 </div>
                 <div class="hud-top-actions">
-                    <button type="button" id="hudAltRouteBtn" class="hud-alt-route-btn" style="display:none;" title="Switch alternative route">
-                        ⇄ Alt Route
-                    </button>
                     <button type="button" id="hudRecenterBtn" class="hud-recenter-btn" title="Center map on your location">
                         🎯 Recenter
                     </button>
@@ -497,23 +510,27 @@
 
     function showPassCard() {
         const passCardContainer = document.getElementById('passCardContainer');
-        const mapViewport = document.getElementById('mapViewport');
-        if (mapViewport) mapViewport.style.display = 'none';
-        if (passCardContainer) passCardContainer.style.display = 'flex';
+        if (passCardContainer) {
+            // Overlay the PIN card on top of the live map without setting mapViewport to display:none
+            // so Leaflet/leaflet-rotate/Canvas never collapse to 0x0 or turn gray on return.
+            passCardContainer.classList.add('is-overlay');
+            passCardContainer.style.display = 'flex';
+        }
     }
 
     function showMapViewport() {
         const passCardContainer = document.getElementById('passCardContainer');
         const mapViewport = document.getElementById('mapViewport');
-        if (passCardContainer) passCardContainer.style.display = 'none';
-        if (mapViewport) mapViewport.style.display = 'block';
+        if (passCardContainer) {
+            passCardContainer.style.display = 'none';
+            passCardContainer.classList.remove('is-overlay');
+        }
+        if (mapViewport && mapViewport.style.display === 'none') {
+            mapViewport.style.display = 'block';
+        }
 
         requestAnimationFrame(() => {
-            if (gisMapInstance && typeof gisMapInstance.refreshMapView === 'function') {
-                gisMapInstance.refreshMapView();
-            } else if (typeof window.refreshGISMapView === 'function') {
-                window.refreshGISMapView();
-            } else if (gisMapInstance && typeof gisMapInstance.invalidateSize === 'function') {
+            if (gisMapInstance && typeof gisMapInstance.invalidateSize === 'function') {
                 gisMapInstance.invalidateSize({ pan: false, animate: false });
             }
         });
