@@ -936,6 +936,78 @@ async function initGISMap(mapElementId, options = {}) {
     // Ensures outside highway routing (OSRM) and basemap are 100% synchronized on road centerlines.
     setBaseTileMode('street');
 
+    // Visibility-safe map viewport helpers (prevents broken gray/tan Leaflet tiles when container is hidden e.g. PIN view)
+    let pendingMapView = null;
+    function isMapContainerVisible() {
+        const c = map.getContainer();
+        return Boolean(c && c.offsetWidth > 0 && c.offsetHeight > 0);
+    }
+
+    function safeMapSetView(center, zoom, opts) {
+        if (!isMapContainerVisible()) {
+            pendingMapView = { type: 'setView', center, zoom, opts };
+            return;
+        }
+        map.setView(center, zoom, opts);
+    }
+
+    function safeMapPanTo(center, opts) {
+        if (!isMapContainerVisible()) {
+            pendingMapView = { type: 'panTo', center, opts };
+            return;
+        }
+        map.panTo(center, opts);
+    }
+
+    function safeMapFitBounds(bounds, opts) {
+        if (!isMapContainerVisible()) {
+            pendingMapView = { type: 'fitBounds', bounds, opts };
+            return;
+        }
+        map.fitBounds(bounds, opts);
+    }
+
+    function refreshMapView() {
+        if (!isMapContainerVisible()) return;
+        map.invalidateSize({ pan: false, animate: false });
+        if (pendingMapView) {
+            const v = pendingMapView;
+            pendingMapView = null;
+            if (v.type === 'fitBounds' && v.bounds) {
+                map.fitBounds(v.bounds, v.opts || { padding: [45, 45] });
+            } else if (v.type === 'setView' && v.center) {
+                map.setView(v.center, v.zoom, Object.assign({ animate: false }, v.opts || {}));
+            } else if (v.type === 'panTo' && v.center) {
+                map.panTo(v.center, Object.assign({ animate: false }, v.opts || {}));
+            }
+        }
+        if (activeTileLayer && typeof activeTileLayer.redraw === 'function') {
+            activeTileLayer.redraw();
+        }
+        setTimeout(() => {
+            if (isMapContainerVisible()) {
+                map.invalidateSize({ pan: false, animate: false });
+            }
+        }, 120);
+    }
+
+    map.refreshMapView = refreshMapView;
+    window.refreshGISMapView = refreshMapView;
+
+    if (typeof ResizeObserver === 'function') {
+        let wasHiddenContainer = !isMapContainerVisible();
+        const mapResizeObserver = new ResizeObserver(() => {
+            const nowVisible = isMapContainerVisible();
+            if (nowVisible && wasHiddenContainer) {
+                wasHiddenContainer = false;
+                requestAnimationFrame(() => refreshMapView());
+            } else if (!nowVisible) {
+                wasHiddenContainer = true;
+            }
+        });
+        mapResizeObserver.observe(map.getContainer());
+    }
+
     const gisLayerGroup = L.layerGroup().addTo(map);
     const routingLayerGroup = L.layerGroup().addTo(map);
     const osrmLayerGroup = L.layerGroup().addTo(map);
@@ -1466,10 +1538,13 @@ async function initGISMap(mapElementId, options = {}) {
             const injectSnappedNode = opts.injectSnappedNode;
             const staticPathIds = opts.staticPathIds || [];
             const staticAltPathIds = opts.staticAltPathIds || [];
+            const staticAltPaths = Array.isArray(opts.staticAltPaths)
+                ? opts.staticAltPaths.filter(p => Array.isArray(p) && p.length > 1)
+                : (staticAltPathIds.length > 0 ? [staticAltPathIds] : []);
             const styles = opts.styles;
             const destinationName = opts.destinationName || 'Destination';
             const subdivisionHull = opts.subdivisionHull || [];
-            let preferAlternative = false;
+            let selectedRouteIndex = 0;
 
             osrmLayerGroup.clearLayers();
             liveNavGroup.clearLayers();
@@ -1766,9 +1841,6 @@ async function initGISMap(mapElementId, options = {}) {
                         <div class="hud-top-actions">
                             <button type="button" id="hudAltRouteBtn" class="hud-alt-route-btn" style="display:none;" title="Switch to alternative route">
                                 ⇄ Alt Route
-                            </button>
-                            <button type="button" onclick="if(window.toggleGISBaseLayer)window.toggleGISBaseLayer()" class="hud-tool-btn" title="Toggle Satellite layer">
-                                🛰️ Satellite
                             </button>
                             <button type="button" id="hudRecenterBtn" class="hud-recenter-btn" title="Center map on your location">
                                 🎯 Recenter
@@ -2171,22 +2243,38 @@ async function initGISMap(mapElementId, options = {}) {
                 return { activeCore: 3.5, activeCasing: 5.2, altCore: 2.8, altCasing: 4.4 };
             }
 
-            // Dual Route Visual Renderer (Vibrant blue active route + clickable slate/grey alternative route with Google Maps-style minutes pill)
-            function renderDualRoute(primaryLatLngs, altLatLngs, onToggle, routeMeta = {}) {
-                const hasAlt = Array.isArray(altLatLngs) && altLatLngs.length > 1;
-                const altMinutesText = routeMeta.secondaryTimeText || '';
+            // Google Maps-Style Multi-Route Visual Renderer (1 active blue route + up to 2 clickable grey alternative routes with duration pills)
+            function renderMultiRoute(routeOptions, onSelect) {
+                const validOptions = (Array.isArray(routeOptions) ? routeOptions : [])
+                    .filter(opt => opt && Array.isArray(opt.latlngs) && opt.latlngs.length > 1)
+                    .slice(0, 3);
 
+                if (validOptions.length === 0) {
+                    if (altRouteBtn) {
+                        altRouteBtn.style.display = 'none';
+                        altRouteBtn.onclick = null;
+                    }
+                    return [];
+                }
+
+                if (selectedRouteIndex < 0 || selectedRouteIndex >= validOptions.length) {
+                    selectedRouteIndex = 0;
+                }
+
+                const hasAlts = validOptions.length > 1;
                 if (altRouteBtn) {
-                    if (hasAlt) {
+                    if (hasAlts) {
+                        const nextIdx = (selectedRouteIndex + 1) % validOptions.length;
+                        const nextTime = validOptions[nextIdx].durationText || '';
                         altRouteBtn.style.display = 'inline-flex';
-                        altRouteBtn.classList.toggle('active', preferAlternative);
-                        altRouteBtn.innerHTML = preferAlternative
-                            ? `✓ Alt Active${altMinutesText ? ` (${altMinutesText})` : ''}`
-                            : `⇄ Alt Route${altMinutesText ? ` (${altMinutesText})` : ''}`;
+                        altRouteBtn.classList.toggle('active', selectedRouteIndex > 0);
+                        altRouteBtn.innerHTML = selectedRouteIndex > 0
+                            ? `✓ Route ${selectedRouteIndex + 1}/${validOptions.length}${nextTime ? ` • Next: ${nextTime}` : ''}`
+                            : `⇄ Alt Route (${validOptions.length} options)`;
                         altRouteBtn.onclick = (e) => {
                             e.stopPropagation();
-                            preferAlternative = !preferAlternative;
-                            if (onToggle) onToggle();
+                            selectedRouteIndex = (selectedRouteIndex + 1) % validOptions.length;
+                            if (onSelect) onSelect(selectedRouteIndex);
                         };
                     } else {
                         altRouteBtn.style.display = 'none';
@@ -2194,16 +2282,17 @@ async function initGISMap(mapElementId, options = {}) {
                     }
                 }
 
-                const rawActive = (preferAlternative && hasAlt) ? altLatLngs : primaryLatLngs;
-                const rawSecondary = (preferAlternative && hasAlt) ? primaryLatLngs : (hasAlt ? altLatLngs : null);
-                
-                const activeCoords = smoothTurnRoute(rawActive, 3.5);
-                const secondaryCoords = rawSecondary ? smoothTurnRoute(rawSecondary, 3.5) : null;
                 const strokeW = getRouteStrokeWidth(map.getZoom());
+                const pillFractions = [0.42, 0.62, 0.30];
+                let secondaryOrder = 0;
 
-                // 1. Draw Alternative / Secondary route underneath in Google Maps grey
-                if (secondaryCoords && secondaryCoords.length > 1) {
-                    const casing = L.polyline(secondaryCoords, {
+                // 1. Draw all non-selected (alternative) routes underneath in Google Maps grey
+                validOptions.forEach((opt, idx) => {
+                    if (idx === selectedRouteIndex) return;
+                    const coords = smoothTurnRoute(opt.latlngs, 3.5);
+                    if (!coords || coords.length < 2) return;
+
+                    const casing = L.polyline(coords, {
                         color: '#70757a',
                         weight: strokeW.altCasing,
                         opacity: 0.9,
@@ -2212,7 +2301,7 @@ async function initGISMap(mapElementId, options = {}) {
                         className: 'route-alt-polyline route-alt-casing'
                     }).addTo(routingLayerGroup);
 
-                    const core = L.polyline(secondaryCoords, {
+                    const core = L.polyline(coords, {
                         color: '#bdc1c6',
                         weight: strokeW.altCore,
                         opacity: 0.98,
@@ -2221,37 +2310,42 @@ async function initGISMap(mapElementId, options = {}) {
                         className: 'route-alt-polyline route-alt-core'
                     }).addTo(routingLayerGroup);
 
-                    const tipText = `🔄 <b>Alternative Route${altMinutesText ? ` (${altMinutesText})` : ''}</b><br><span style="font-size:10px; color:#cbd5e1;">Click or tap to select this route</span>`;
+                    const routeTitle = opt.label || (idx === 0 ? 'Fastest Route' : `Alternative Route ${idx}`);
+                    const durationSuffix = opt.durationText ? ` (${opt.durationText})` : '';
+                    const tipText = `🔄 <b>${routeTitle}${durationSuffix}</b><br><span style="font-size:10px; color:#cbd5e1;">Click or tap to select this route</span>`;
                     casing.bindTooltip(tipText, { sticky: true });
                     core.bindTooltip(tipText, { sticky: true });
 
-                    const handleAltClick = (e) => {
-                        L.DomEvent.stopPropagation(e);
-                        preferAlternative = !preferAlternative;
-                        if (onToggle) onToggle();
+                    const handleSelect = (e) => {
+                        if (e) L.DomEvent.stopPropagation(e);
+                        selectedRouteIndex = idx;
+                        if (onSelect) onSelect(idx);
                     };
 
-                    casing.on('click', handleAltClick);
-                    core.on('click', handleAltClick);
+                    casing.on('click', handleSelect);
+                    core.on('click', handleSelect);
 
-                    // Google Maps-style floating duration pill on the alternative route (no emoji)
-                    if (altMinutesText) {
-                        const midIdx = Math.floor(secondaryCoords.length * 0.45);
-                        const midPt = secondaryCoords[midIdx] || secondaryCoords[0];
+                    // Google Maps-style floating duration pill on each alternative route
+                    if (opt.durationText) {
+                        const frac = pillFractions[secondaryOrder % pillFractions.length];
+                        secondaryOrder++;
+                        const midIdx = Math.max(0, Math.min(coords.length - 1, Math.floor(coords.length * frac)));
+                        const midPt = coords[midIdx] || coords[0];
                         if (midPt) {
                             const pillIcon = L.divIcon({
                                 className: 'alt-route-duration-pill',
-                                html: `<div style="background:#ffffff; color:#1e293b; border:1.5px solid #94a3b8; border-radius:999px; padding:3px 10px; font-size:11px; font-weight:800; white-space:nowrap; box-shadow:0 2px 8px rgba(15,23,42,0.25); cursor:pointer; display:inline-flex; align-items:center;">${altMinutesText}</div>`,
+                                html: `<div style="background:#ffffff; color:#1e293b; border:1.5px solid #94a3b8; border-radius:999px; padding:3px 10px; font-size:11px; font-weight:800; white-space:nowrap; box-shadow:0 2px 8px rgba(15,23,42,0.25); cursor:pointer; display:inline-flex; align-items:center;">${opt.durationText}</div>`,
                                 iconSize: [0, 0],
                                 iconAnchor: [28, 12]
                             });
                             const pillMarker = L.marker(midPt, { icon: pillIcon, zIndexOffset: 650 }).addTo(routingLayerGroup);
-                            pillMarker.on('click', handleAltClick);
+                            pillMarker.on('click', handleSelect);
                         }
                     }
-                }
+                });
 
-                // 2. Draw Active / Suggested route on top in Google Maps deep blue (#1F3BFF) with thin dark border (#0B1033)
+                // 2. Draw Active / Selected route on top in Google Maps deep blue (#1F3BFF) with thin dark border (#0B1033)
+                const activeCoords = smoothTurnRoute(validOptions[selectedRouteIndex].latlngs, 3.5);
                 if (activeCoords && activeCoords.length > 1) {
                     L.polyline(activeCoords, {
                         color: '#0b1033',
@@ -2302,19 +2396,40 @@ async function initGISMap(mapElementId, options = {}) {
                 routingLayerGroup.clearLayers();
                 if (!staticPathIds || staticPathIds.length === 0) return;
 
-                const initLatLngs = staticPathIds.map(id => coordinatesMap.get(id)).filter(Boolean);
-                const altInitLatLngs = (staticAltPathIds && staticAltPathIds.length > 0)
-                    ? staticAltPathIds.map(id => coordinatesMap.get(id)).filter(Boolean)
-                    : null;
+                const calcPreviewDist = (pts) => {
+                    let d = 0;
+                    for (let i = 0; i < pts.length - 1; i++) d += map.distance(pts[i], pts[i + 1]);
+                    return d;
+                };
 
-                const activeLatLngs = renderDualRoute(initLatLngs, altInitLatLngs, () => {
+                const initLatLngs = staticPathIds.map(id => coordinatesMap.get(id)).filter(Boolean);
+                const previewCandidates = [];
+                if (initLatLngs.length > 1) {
+                    const d0 = calcPreviewDist(initLatLngs);
+                    previewCandidates.push({
+                        latlngs: initLatLngs,
+                        durationText: fmtTime(d0 / 4.16),
+                        label: 'Fastest Route'
+                    });
+                }
+
+                staticAltPaths.slice(0, 2).forEach((altIds, idx) => {
+                    const altPts = altIds.map(id => coordinatesMap.get(id)).filter(Boolean);
+                    if (altPts.length > 1) {
+                        const da = calcPreviewDist(altPts);
+                        previewCandidates.push({
+                            latlngs: altPts,
+                            durationText: fmtTime(da / 4.16),
+                            label: `Alternative Route ${idx + 1}`
+                        });
+                    }
+                });
+
+                const activeLatLngs = renderMultiRoute(previewCandidates, () => {
                     drawInitialPreview();
                 });
 
-                let initDist = 0;
-                for (let i = 0; i < activeLatLngs.length - 1; i++) {
-                    initDist += map.distance(activeLatLngs[i], activeLatLngs[i + 1]);
-                }
+                let initDist = calcPreviewDist(activeLatLngs);
 
                 // Dotted grey walking line from road centerline to house (Google Maps style)
                 const lastRoadPt = activeLatLngs[activeLatLngs.length - 1];
@@ -2332,16 +2447,17 @@ async function initGISMap(mapElementId, options = {}) {
                 if (distValEl) distValEl.textContent = fmtDist(initDist);
                 if (timeValEl) timeValEl.textContent = fmtTime(initDist / 4.16);
                 if (stepInstEl) {
-                    const rTitle = (preferAlternative && altInitLatLngs) ? 'Alternative subdivision route' : 'Subdivision route';
+                    const rTitle = selectedRouteIndex > 0 ? `Alternative subdivision route ${selectedRouteIndex}` : 'Subdivision route';
                     stepInstEl.innerHTML = `${rTitle} to <strong>${destinationName}</strong> (waiting for GPS...)`;
                 }
 
-                const rawPreviewPts = (preferAlternative && altInitLatLngs) ? altInitLatLngs : initLatLngs;
+                const selectedPreview = previewCandidates[selectedRouteIndex] || previewCandidates[0];
+                const rawPreviewPts = selectedPreview ? selectedPreview.latlngs : initLatLngs;
                 const previewSteps = buildInternalSteps(rawPreviewPts, destCoord, destinationName, true);
                 renderNavStepsUI(previewSteps, initDist, initDist / 4.16);
 
                 if (!initialFitDone) {
-                    map.fitBounds(L.latLngBounds([entranceCoord, [destCoord.lat, destCoord.lng]]), { padding: [40, 40] });
+                    safeMapFitBounds(L.latLngBounds([entranceCoord, [destCoord.lat, destCoord.lng]]), { padding: [40, 40] });
                 }
             }
 
@@ -2370,26 +2486,23 @@ async function initGISMap(mapElementId, options = {}) {
 
                 function parseRouteData(data) {
                     if (data && data.code === 'Ok' && data.routes && data.routes.length > 0) {
-                        const r0 = data.routes[0];
-                        const alignedLatLngs = alignRouteCoords(r0.geometry.coordinates);
+                        const parsedRoutes = data.routes.slice(0, 3).map(r => ({
+                            latlngs: alignRouteCoords(r.geometry.coordinates),
+                            distance: r.distance,
+                            duration: r.duration,
+                            steps: parseOSRMSteps(r)
+                        })).filter(r => Array.isArray(r.latlngs) && r.latlngs.length > 1);
 
-                        let altOSRM = null;
-                        if (data.routes.length > 1) {
-                            const r1 = data.routes[1];
-                            altOSRM = {
-                                latlngs: alignRouteCoords(r1.geometry.coordinates),
-                                distance: r1.distance,
-                                duration: r1.duration,
-                                steps: parseOSRMSteps(r1)
-                            };
-                        }
+                        if (parsedRoutes.length === 0) return null;
 
+                        const r0 = parsedRoutes[0];
                         cachedOSRM = {
-                            latlngs: alignedLatLngs,
+                            latlngs: r0.latlngs,
                             distance: r0.distance,
                             duration: r0.duration,
-                            steps: parseOSRMSteps(r0),
-                            alternative: altOSRM
+                            steps: r0.steps,
+                            alternative: parsedRoutes[1] || null,
+                            routes: parsedRoutes
                         };
                         lastOSRMTime = now;
                         lastOSRMCoord = { lat: startLat, lng: startLng };
@@ -2425,11 +2538,19 @@ async function initGISMap(mapElementId, options = {}) {
                 }
 
                 const directDist = map.distance([startLat, startLng], [endLat, endLng]);
-                return {
+                const fallbackRoute = {
                     latlngs: [[startLat, startLng], [endLat, endLng]],
                     distance: directDist,
                     duration: directDist / 8.33,
-                    alternative: null
+                    steps: []
+                };
+                return {
+                    latlngs: fallbackRoute.latlngs,
+                    distance: fallbackRoute.distance,
+                    duration: fallbackRoute.duration,
+                    steps: [],
+                    alternative: null,
+                    routes: [fallbackRoute]
                 };
             }
 
@@ -2766,6 +2887,8 @@ async function initGISMap(mapElementId, options = {}) {
             let wasArrivedRendered = false;
             let lastPanCoord = null;
             let latestPositionSeq = 0;
+            let initialLiveRouteRendered = false;
+            let initialOsrmInFlight = false;
             const ROAD_CORRIDOR_METERS = 8.5; // Street-width + normal in-car GPS tolerance inside subdivision
             const ARRIVAL_ENTER_BUFFER_M = 3.0; // Inside destination house/frontage pad or within 3m of its edge
             const ARRIVAL_EXIT_BUFFER_M = 9.0;  // Exit arrival and resume routing once >9m away from house/frontage
@@ -2862,11 +2985,11 @@ async function initGISMap(mapElementId, options = {}) {
 
             async function handlePosition(rawLat, rawLng, rawAccuracy, headingVal) {
                 if (!Number.isFinite(rawLat) || !Number.isFinite(rawLng)) return;
-                const mySeq = ++latestPositionSeq;
                 const now = Date.now();
 
-                // 1. INITIAL & SEVERE ACCURACY GATING (never hard-freeze on normal 30-65m near-house readings)
+                // 1. INITIAL & SEVERE ACCURACY GATING (checked BEFORE incrementing latestPositionSeq so noisy ticks never cancel in-flight OSRM)
                 if (!lastAcceptedPos && rawAccuracy && rawAccuracy > 100) {
+                    setGisLoadingText(`Refining GPS signal (±${Math.round(rawAccuracy)}m)...`);
                     if (simTipEl) {
                         simTipEl.innerHTML = `🛰️ Refining GPS signal (±${Math.round(rawAccuracy)}m)...`;
                     }
@@ -2919,6 +3042,12 @@ async function initGISMap(mapElementId, options = {}) {
                 lastAcceptedPos = { lat: curLat, lng: curLng };
                 lastAcceptedTime = now;
                 userPos = { lat: curLat, lng: curLng, accuracy: rawAccuracy };
+
+                // If the very first OSRM highway request is still in flight, don't let rapid 1s GPS ticks cancel it
+                if (!initialLiveRouteRendered && initialOsrmInFlight) {
+                    return;
+                }
+                const mySeq = ++latestPositionSeq;
 
                 // 2B. HOUSE-ENTRY DETECTION & INDOOR GPS LOCK (keeps live GPS inside the house)
                 let forceGuardPing = false;
@@ -3034,14 +3163,16 @@ async function initGISMap(mapElementId, options = {}) {
 
                     if (!initialFitDone) {
                         initialFitDone = true;
-                        map.setView(arrivedCoord, 20);
+                        safeMapSetView(arrivedCoord, 20);
                         lastPanCoord = arrivedCoord;
                     } else if (autoFollow && (!lastPanCoord || map.distance(lastPanCoord, arrivedCoord) > 2.5)) {
-                        map.panTo(arrivedCoord, { animate: true });
+                        safeMapPanTo(arrivedCoord, { animate: true });
                         lastPanCoord = arrivedCoord;
                     }
 
                     streamVisitorLocation(curLat, curLng, forceGuardPing);
+                    initialLiveRouteRendered = true;
+                    dismissGisLoadingOverlay();
                     return;
                 }
 
@@ -3067,7 +3198,9 @@ async function initGISMap(mapElementId, options = {}) {
                     connectSameSegmentSnaps(gateSnap, destSnap, tempGraph);
                     
                     const pathIds = (gateSnap && destSnap) ? tempGraph.dijkstra(gateSnap.nodeId, destSnap.nodeId) : [];
-                    const altPathIds = (gateSnap && destSnap) ? tempGraph.alternativePath(gateSnap.nodeId, destSnap.nodeId) : [];
+                    const internalAltIdsList = (gateSnap && destSnap && typeof tempGraph.alternativePaths === 'function')
+                        ? tempGraph.alternativePaths(gateSnap.nodeId, destSnap.nodeId, 2)
+                        : ((gateSnap && destSnap) ? [tempGraph.alternativePath(gateSnap.nodeId, destSnap.nodeId)].filter(p => p && p.length > 0) : []);
 
                     const internalRoadLatLngs = [];
                     if (pathIds && pathIds.length > 0) {
@@ -3079,94 +3212,107 @@ async function initGISMap(mapElementId, options = {}) {
                         internalRoadLatLngs.push(gateSnap.point, destSnap.point);
                     }
 
-                    const internalAltLatLngs = [];
-                    if (altPathIds && altPathIds.length > 0) {
-                        altPathIds.forEach(id => {
-                            const pt = coordinatesMap.get(id);
-                            if (pt) internalAltLatLngs.push(pt);
-                        });
-                    }
+                    const internalAltLatLngsList = internalAltIdsList
+                        .map(ids => ids.map(id => coordinatesMap.get(id)).filter(Boolean))
+                        .filter(pts => pts.length > 1);
 
                     const osrmTarget = internalRoadLatLngs.length > 0 ? internalRoadLatLngs[0] : highwayEntryCoord;
-                    const osrm = await fetchOSRM(curLat, curLng, osrmTarget[0], osrmTarget[1]);
+                    if (!initialLiveRouteRendered) {
+                        initialOsrmInFlight = true;
+                        setGisLoadingText('Calculating live route...');
+                    }
+                    let osrm = null;
+                    try {
+                        osrm = await fetchOSRM(curLat, curLng, osrmTarget[0], osrmTarget[1]);
+                    } finally {
+                        initialOsrmInFlight = false;
+                    }
                     if (mySeq !== latestPositionSeq) return; // Discard stale async OSRM response
 
-                    // MERGE INTO CONTINUOUS PRIMARY ROAD ROUTE
-                    const fullRouteLatLngs = [];
-                    if (osrm && Array.isArray(osrm.latlngs)) {
-                        osrm.latlngs.forEach(pt => fullRouteLatLngs.push(pt));
-                    }
-                    internalRoadLatLngs.forEach((pt, idx) => {
-                        if (idx === 0 && fullRouteLatLngs.length > 0) {
-                            const prev = fullRouteLatLngs[fullRouteLatLngs.length - 1];
-                            if (map.distance(prev, pt) < 0.5) return;
+                    const mergeHighwayAndInternal = (hwyLatLngs, intLatLngs) => {
+                        const merged = [];
+                        if (Array.isArray(hwyLatLngs)) {
+                            hwyLatLngs.forEach(pt => merged.push(pt));
                         }
-                        fullRouteLatLngs.push(pt);
-                    });
-
-                    // MERGE CONTINUOUS ALTERNATIVE ROUTE (Highway detour OR Internal alternative street)
-                    let fullAltLatLngs = null;
-                    if (osrm && osrm.alternative && Array.isArray(osrm.alternative.latlngs)) {
-                        fullAltLatLngs = [];
-                        osrm.alternative.latlngs.forEach(pt => fullAltLatLngs.push(pt));
-                        const connectingInternal = (internalAltLatLngs.length > 0) ? internalAltLatLngs : internalRoadLatLngs;
-                        connectingInternal.forEach((pt, idx) => {
-                            if (idx === 0 && fullAltLatLngs.length > 0) {
-                                const prev = fullAltLatLngs[fullAltLatLngs.length - 1];
-                                if (map.distance(prev, pt) < 0.5) return;
-                            }
-                            fullAltLatLngs.push(pt);
-                        });
-                    } else if (internalAltLatLngs.length > 0) {
-                        fullAltLatLngs = [];
-                        if (osrm && Array.isArray(osrm.latlngs)) {
-                            osrm.latlngs.forEach(pt => fullAltLatLngs.push(pt));
+                        if (Array.isArray(intLatLngs)) {
+                            intLatLngs.forEach((pt, idx) => {
+                                if (idx === 0 && merged.length > 0) {
+                                    const prev = merged[merged.length - 1];
+                                    if (map.distance(prev, pt) < 0.5) return;
+                                }
+                                merged.push(pt);
+                            });
                         }
-                        internalAltLatLngs.forEach((pt, idx) => {
-                            if (idx === 0 && fullAltLatLngs.length > 0) {
-                                const prev = fullAltLatLngs[fullAltLatLngs.length - 1];
-                                if (map.distance(prev, pt) < 0.5) return;
-                            }
-                            fullAltLatLngs.push(pt);
-                        });
-                    }
+                        return merged;
+                    };
 
-                    routingLayerGroup.clearLayers();
-                    osrmLayerGroup.clearLayers();
-
-                    // Compute Google Maps-style driving duration (realistic OSRM road duration + internal subdivision time)
                     const calcPathDist = (pts) => {
                         let d = 0;
                         for (let i = 0; i < pts.length - 1; i++) d += map.distance(pts[i], pts[i + 1]);
                         return d;
                     };
+
+                    const osrmRoutes = (osrm && Array.isArray(osrm.routes) && osrm.routes.length > 0)
+                        ? osrm.routes.slice(0, 3)
+                        : (osrm ? [{ latlngs: osrm.latlngs || [], distance: osrm.distance, duration: osrm.duration, steps: osrm.steps || [] }] : []);
+
                     const internalPrimaryDist = calcPathDist(internalRoadLatLngs);
-                    const internalAltDist = internalAltLatLngs.length > 0 ? calcPathDist(internalAltLatLngs) : internalPrimaryDist;
-                    const primaryHwyDist = (osrm && Number.isFinite(osrm.distance)) ? osrm.distance : calcPathDist(osrm?.latlngs || []);
-                    const primaryHwyDur = (osrm && Number.isFinite(osrm.duration)) ? osrm.duration : (primaryHwyDist / 8.33);
-                    const primaryHwySteps = (osrm && Array.isArray(osrm.steps)) ? osrm.steps.length : 0;
+                    const highwayRouteEntries = [];
 
-                    const altHwyDist = (osrm && osrm.alternative && Number.isFinite(osrm.alternative.distance)) ? osrm.alternative.distance : primaryHwyDist;
-                    const altHwyDur = (osrm && osrm.alternative && Number.isFinite(osrm.alternative.duration)) ? osrm.alternative.duration : primaryHwyDur;
-                    const altHwySteps = (osrm && osrm.alternative && Array.isArray(osrm.alternative.steps)) ? osrm.alternative.steps.length : primaryHwySteps;
+                    // Build up to 3 Google Maps-style route options
+                    osrmRoutes.forEach((hwyR, idx) => {
+                        const intPts = internalRoadLatLngs;
+                        const intDist = internalPrimaryDist;
+                        const mergedLatLngs = mergeHighwayAndInternal(hwyR.latlngs, intPts);
+                        const hwyDist = Number.isFinite(hwyR.distance) ? hwyR.distance : calcPathDist(hwyR.latlngs || []);
+                        const hwyDur = Number.isFinite(hwyR.duration) ? hwyR.duration : (hwyDist / 8.33);
+                        const hwySteps = Array.isArray(hwyR.steps) ? hwyR.steps : [];
+                        const totalDuration = estimateGoogleMapsDuration(hwyDur, hwyDist, intDist, 0, hwySteps.length);
+                        highwayRouteEntries.push({
+                            latlngs: mergedLatLngs,
+                            duration: totalDuration,
+                            durationText: fmtTime(totalDuration),
+                            label: idx === 0 ? 'Fastest Route' : `Alternative Route ${idx}`,
+                            hwyDistance: hwyDist,
+                            hwySteps: hwySteps,
+                            internalPts: intPts
+                        });
+                    });
 
-                    const primaryTotalTime = estimateGoogleMapsDuration(primaryHwyDur, primaryHwyDist, internalPrimaryDist, 0, primaryHwySteps);
-                    const altTotalTime = fullAltLatLngs
-                        ? estimateGoogleMapsDuration(
-                            altHwyDur,
-                            altHwyDist,
-                            (osrm && osrm.alternative ? internalPrimaryDist : internalAltDist),
-                            0,
-                            altHwySteps
-                        )
-                        : null;
-                    const secondaryTimeText = fullAltLatLngs
-                        ? fmtTime(preferAlternative ? primaryTotalTime : altTotalTime)
-                        : '';
+                    // If OSRM returned fewer than 3 highway options, supplement with internal subdivision alternative streets
+                    if (highwayRouteEntries.length < 3 && osrmRoutes.length > 0 && internalAltLatLngsList.length > 0) {
+                        const primaryHwy = osrmRoutes[0];
+                        const hwyDist = Number.isFinite(primaryHwy.distance) ? primaryHwy.distance : calcPathDist(primaryHwy.latlngs || []);
+                        const hwyDur = Number.isFinite(primaryHwy.duration) ? primaryHwy.duration : (hwyDist / 8.33);
+                        const hwySteps = Array.isArray(primaryHwy.steps) ? primaryHwy.steps : [];
 
-                    const activeRoute = renderDualRoute(fullRouteLatLngs, fullAltLatLngs, () => {
+                        for (let i = 0; i < internalAltLatLngsList.length && highwayRouteEntries.length < 3; i++) {
+                            const altIntPts = internalAltLatLngsList[i];
+                            const altIntDist = calcPathDist(altIntPts);
+                            const mergedLatLngs = mergeHighwayAndInternal(primaryHwy.latlngs, altIntPts);
+                            const totalDuration = estimateGoogleMapsDuration(hwyDur, hwyDist, altIntDist, 0, hwySteps.length);
+                            const altNum = highwayRouteEntries.length;
+                            highwayRouteEntries.push({
+                                latlngs: mergedLatLngs,
+                                duration: totalDuration,
+                                durationText: fmtTime(totalDuration),
+                                label: `Alternative Route ${altNum}`,
+                                hwyDistance: hwyDist,
+                                hwySteps: hwySteps,
+                                internalPts: altIntPts
+                            });
+                        }
+                    }
+
+                    routingLayerGroup.clearLayers();
+                    osrmLayerGroup.clearLayers();
+
+                    const activeRoute = renderMultiRoute(highwayRouteEntries, () => {
                         handlePosition(rawLat, rawLng, rawAccuracy, headingVal);
-                    }, { secondaryTimeText });
+                    });
+
+                    const chosenEntry = highwayRouteEntries[selectedRouteIndex] || highwayRouteEntries[0] || null;
+                    const isAltSelected = selectedRouteIndex > 0 && highwayRouteEntries.length > 1;
 
                     // Outside subdivision roads: NEVER magnet/snap user marker to highway; keep true filtered GPS position
                     const displayCoord = [curLat, curLng];
@@ -3182,15 +3328,15 @@ async function initGISMap(mapElementId, options = {}) {
                         if (offRoadGap > 6.0) {
                             simTipEl.innerHTML = '🚶 Head to nearest road • Dotted line shows walking path';
                         } else {
-                            simTipEl.innerHTML = (preferAlternative && fullAltLatLngs)
-                                ? '🛰️ Highway Navigation • Alternative route selected'
+                            simTipEl.innerHTML = isAltSelected
+                                ? `🛰️ Highway Navigation • Alternative route ${selectedRouteIndex} selected`
                                 : '🛰️ Highway Navigation Active • En route to Althesa Residences';
                         }
                     }
 
                     if (autoFollow) {
                         if (!lastPanCoord || map.distance(lastPanCoord, displayCoord) > 4.0) {
-                            map.panTo(displayCoord, { animate: true });
+                            safeMapPanTo(displayCoord, { animate: true });
                             lastPanCoord = displayCoord;
                         }
                     }
@@ -3209,35 +3355,31 @@ async function initGISMap(mapElementId, options = {}) {
                     }
                     const dOffDist = destSnap ? map.distance(destSnap.point, [destCoord.lat, destCoord.lng]) : 0;
                     totalDist += dOffDist;
-                    const totalTime = (preferAlternative && altTotalTime !== null)
-                        ? altTotalTime + ((offRoadGap > 4.0 ? offRoadGap : 0) / 1.4) + (dOffDist / 1.4)
-                        : primaryTotalTime + ((offRoadGap > 4.0 ? offRoadGap : 0) / 1.4) + (dOffDist / 1.4);
+                    const baseSelectedDur = chosenEntry ? chosenEntry.duration : (totalDist / 8.33);
+                    const totalTime = baseSelectedDur + ((offRoadGap > 4.0 ? offRoadGap : 0) / 1.4) + (dOffDist / 1.4);
 
                     if (distValEl) distValEl.textContent = fmtDist(totalDist);
                     if (timeValEl) timeValEl.textContent = fmtTime(totalTime);
                     if (stepInstEl) {
-                        const hwyPrefix = (preferAlternative && fullAltLatLngs) ? 'Alternative: ' : '';
+                        const hwyPrefix = isAltSelected ? `Alternative ${selectedRouteIndex}: ` : '';
                         stepInstEl.innerHTML = `${hwyPrefix}Head towards <strong>Althesa Entrance Gate</strong>`;
                     }
 
-                    // Build combined OSRM highway steps + internal subdivision steps
-                    const useAltHwy = preferAlternative && osrm && osrm.alternative;
-                    const hwySteps = useAltHwy
-                        ? (osrm.alternative.steps || [])
-                        : ((osrm && osrm.steps) ? osrm.steps : []);
-                    const rawIntPts = (preferAlternative && internalAltLatLngs.length > 0) ? internalAltLatLngs : internalRoadLatLngs;
+                    // Build combined OSRM highway steps + internal subdivision steps for the selected route
+                    const hwySteps = (chosenEntry && Array.isArray(chosenEntry.hwySteps)) ? chosenEntry.hwySteps : [];
+                    const rawIntPts = (chosenEntry && Array.isArray(chosenEntry.internalPts)) ? chosenEntry.internalPts : internalRoadLatLngs;
                     const intSteps = buildInternalSteps(rawIntPts, destCoord, destinationName, true);
                     const combinedSteps = (hwySteps.length > 0)
                         ? [...hwySteps, ...intSteps]
                         : [
-                            { icon: '🚗', instruction: 'Head towards Althesa Entrance Gate', distance: osrm ? osrm.distance : totalDist, location: [curLat, curLng], source: 'osrm' },
+                            { icon: '🚗', instruction: 'Head towards Althesa Entrance Gate', distance: chosenEntry ? chosenEntry.hwyDistance : totalDist, location: [curLat, curLng], source: 'osrm' },
                             ...intSteps
                         ];
                     renderNavStepsUI(combinedSteps, totalDist, totalTime, curLat, curLng);
 
                     if (!initialFitDone) {
                         initialFitDone = true;
-                        map.fitBounds(L.latLngBounds([displayCoord, entranceCoord, [destCoord.lat, destCoord.lng]]), { padding: [45, 45] });
+                        safeMapFitBounds(L.latLngBounds([displayCoord, entranceCoord, [destCoord.lat, destCoord.lng]]), { padding: [45, 45] });
                     }
 
                 } else {
@@ -3257,7 +3399,9 @@ async function initGISMap(mapElementId, options = {}) {
                     connectSameSegmentSnaps(userSnap, destSnap, liveGraph);
 
                     const livePathIds = (userSnap && destSnap) ? liveGraph.dijkstra(userSnap.nodeId, destSnap.nodeId) : [];
-                    const liveAltPathIds = (userSnap && destSnap) ? liveGraph.alternativePath(userSnap.nodeId, destSnap.nodeId) : [];
+                    const liveAltIdsList = (userSnap && destSnap && typeof liveGraph.alternativePaths === 'function')
+                        ? liveGraph.alternativePaths(userSnap.nodeId, destSnap.nodeId, 2)
+                        : ((userSnap && destSnap) ? [liveGraph.alternativePath(userSnap.nodeId, destSnap.nodeId)].filter(p => p && p.length > 0) : []);
 
                     const roadLatLngs = [];
                     if (livePathIds && livePathIds.length > 0) {
@@ -3269,29 +3413,41 @@ async function initGISMap(mapElementId, options = {}) {
                         roadLatLngs.push(userSnap.point, destSnap.point);
                     }
 
-                    const altRoadLatLngs = [];
-                    if (liveAltPathIds && liveAltPathIds.length > 0) {
-                        liveAltPathIds.forEach(id => {
-                            const pt = coordinatesMap.get(id);
-                            if (pt) altRoadLatLngs.push(pt);
-                        });
-                    }
-
                     const calcInternalDist = (pts) => {
                         let d = 0;
                         for (let i = 0; i < pts.length - 1; i++) d += map.distance(pts[i], pts[i + 1]);
                         return d;
                     };
-                    const primaryIntDist = calcInternalDist(roadLatLngs);
-                    const altIntDist = altRoadLatLngs.length > 1 ? calcInternalDist(altRoadLatLngs) : 0;
-                    const secondaryIntTimeText = altRoadLatLngs.length > 1
-                        ? fmtTime(estimateGoogleMapsDuration(0, 0, preferAlternative ? primaryIntDist : altIntDist))
-                        : '';
 
-                    // Render active + alternative routes
-                    const activeRoadLatLngs = renderDualRoute(roadLatLngs, altRoadLatLngs, () => {
+                    const internalCandidates = [];
+                    if (roadLatLngs.length > 1) {
+                        const d0 = calcInternalDist(roadLatLngs);
+                        internalCandidates.push({
+                            latlngs: roadLatLngs,
+                            durationText: fmtTime(estimateGoogleMapsDuration(0, 0, d0)),
+                            label: 'Fastest Street'
+                        });
+                    }
+
+                    liveAltIdsList.slice(0, 2).forEach((altIds, idx) => {
+                        const altPts = altIds.map(id => coordinatesMap.get(id)).filter(Boolean);
+                        if (altPts.length > 1) {
+                            const da = calcInternalDist(altPts);
+                            internalCandidates.push({
+                                latlngs: altPts,
+                                durationText: fmtTime(estimateGoogleMapsDuration(0, 0, da)),
+                                label: `Alternative Street ${idx + 1}`
+                            });
+                        }
+                    });
+
+                    // Render active + up to 2 alternative internal routes
+                    const activeRoadLatLngs = renderMultiRoute(internalCandidates, () => {
                         handlePosition(rawLat, rawLng, rawAccuracy, headingVal);
-                    }, { secondaryTimeText: secondaryIntTimeText });
+                    });
+
+                    const isAltInternal = selectedRouteIndex > 0 && internalCandidates.length > 1;
+                    const selectedInternal = internalCandidates[selectedRouteIndex] || internalCandidates[0];
 
                     // MAP MATCHING: Lock to internal subdivision road when within the driving street corridor
                     const isOnRoad = userSnap && (userSnap.dist <= ROAD_CORRIDOR_METERS) && (!rawAccuracy || rawAccuracy <= 25);
@@ -3300,7 +3456,7 @@ async function initGISMap(mapElementId, options = {}) {
                     updateLiveGpsVisuals(displayCoord, [curLat, curLng], rawAccuracy);
 
                     if (simTipEl) {
-                        const altNotice = (preferAlternative && altRoadLatLngs.length > 0) ? ' • Alt route' : '';
+                        const altNotice = isAltInternal ? ` • Alt route ${selectedRouteIndex}` : '';
                         simTipEl.innerHTML = isOnRoad
                             ? `🛣️ Road-Lock Active • Street centerline${altNotice}`
                             : `🚶 Walking Guide Active • Dotted line to street${altNotice}`;
@@ -3308,7 +3464,7 @@ async function initGISMap(mapElementId, options = {}) {
 
                     if (autoFollow) {
                         if (!lastPanCoord || map.distance(lastPanCoord, displayCoord) > 3.0) {
-                            map.panTo(displayCoord, { animate: true });
+                            safeMapPanTo(displayCoord, { animate: true });
                             lastPanCoord = displayCoord;
                         }
                     }
@@ -3338,11 +3494,11 @@ async function initGISMap(mapElementId, options = {}) {
                     if (distValEl) distValEl.textContent = fmtDist(remainingDist);
                     if (timeValEl) timeValEl.textContent = fmtTime(remainingDuration);
                     if (stepInstEl) {
-                        const pathTypeLabel = (preferAlternative && altRoadLatLngs.length > 0) ? 'Alternative street' : 'Follow internal street';
+                        const pathTypeLabel = isAltInternal ? `Alternative street ${selectedRouteIndex}` : 'Follow internal street';
                         stepInstEl.innerHTML = `${pathTypeLabel} towards <strong>${destinationName}</strong>`;
                     }
 
-                    const rawActiveInternal = (preferAlternative && altRoadLatLngs.length > 0) ? altRoadLatLngs : roadLatLngs;
+                    const rawActiveInternal = selectedInternal ? selectedInternal.latlngs : roadLatLngs;
                     const insideSteps = [];
                     if (!isOnRoad && userSnap && userSnap.dist > ROAD_CORRIDOR_METERS) {
                         insideSteps.push({
@@ -3358,12 +3514,13 @@ async function initGISMap(mapElementId, options = {}) {
 
                     if (!initialFitDone) {
                         initialFitDone = true;
-                        map.setView(displayCoord, 19);
+                        safeMapSetView(displayCoord, 19);
                     }
                 }
 
                 // If visitorToken is provided, stream live coordinates & arrival status to guard portal
                 streamVisitorLocation(curLat, curLng, forceGuardPing);
+                initialLiveRouteRendered = true;
                 dismissGisLoadingOverlay();
             }
 
@@ -3541,6 +3698,9 @@ async function initGISMap(mapElementId, options = {}) {
 
                 const pathNodeIds = tempGraph.dijkstra(startNodeId, endNodeId);
                 const altPathNodeIds = tempGraph.alternativePath(startNodeId, endNodeId);
+                const altPathNodesList = (typeof tempGraph.alternativePaths === 'function')
+                    ? tempGraph.alternativePaths(startNodeId, endNodeId, 2)
+                    : (altPathNodeIds.length > 0 ? [altPathNodeIds] : []);
 
                 // Step 3 & 4: Live Hybrid Navigation (OSRM highway + live snapped Dijkstra)
                 if (config.liveNavigation) {
@@ -3556,6 +3716,7 @@ async function initGISMap(mapElementId, options = {}) {
                         injectSnappedNode: injectSnappedNode,
                         staticPathIds: pathNodeIds,
                         staticAltPathIds: altPathNodeIds,
+                        staticAltPaths: altPathNodesList,
                         styles: styles,
                         destinationName: config.destinationName || config.endNode,
                         subdivisionHull: computeSubdivisionHull()
@@ -3651,7 +3812,7 @@ async function initGISMap(mapElementId, options = {}) {
         setGisLoadingText('Acquiring live location...');
         gisLoadingFallbackTimer = setTimeout(() => {
             dismissGisLoadingOverlay();
-        }, 3500);
+        }, 10000);
     } else {
         dismissGisLoadingOverlay();
     }

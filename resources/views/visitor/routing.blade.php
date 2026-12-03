@@ -48,8 +48,8 @@
                 <span class="nav-pulse-dot"></span> <span id="hudBadgeText">Connecting to GPS...</span>
             </div>
             <div class="hud-top-actions">
-                <button type="button" onclick="if(window.toggleGISBaseLayer)window.toggleGISBaseLayer()" class="hud-tool-btn" title="Toggle Satellite layer">
-                    🛰️ Satellite
+                <button type="button" id="hudAltRouteBtn" class="hud-alt-route-btn" style="display:none;" title="Switch alternative route">
+                    ⇄ Alt Route
                 </button>
                 <button type="button" id="hudRecenterBtn" class="hud-recenter-btn" title="Center map on your location">
                     🎯 Recenter

@@ -34,7 +34,7 @@ class HighwayNavigationController extends Controller
         $eLng = (float) $endLng;
 
         // Cache route responses by ~15m grid resolution for 2 hours for instant load times
-        $cacheKey = sprintf('hwy_nav_route_v4_%.4f_%.4f_%.4f_%.4f', $sLat, $sLng, $eLat, $eLng);
+        $cacheKey = sprintf('hwy_nav_route_v5_%.4f_%.4f_%.4f_%.4f', $sLat, $sLng, $eLat, $eLng);
 
         $cachedData = Cache::remember($cacheKey, 7200, function () use ($sLat, $sLng, $eLat, $eLng) {
             try {
@@ -54,20 +54,24 @@ class HighwayNavigationController extends Controller
                 if ($response->successful()) {
                     $json = $response->json();
                     if (isset($json['code']) && $json['code'] === 'Ok' && !empty($json['routes'])) {
-                        $routes = $json['routes'];
+                        $routes = array_slice($json['routes'], 0, 3);
 
-                        // If OSRM returned only 1 route on a trip > 500m, probe a perpendicular midpoint via-waypoint
-                        // to surface any parallel alternative road (Google Maps style).
-                        if (count($routes) === 1 && ($routes[0]['distance'] ?? 0) > 500) {
-                            $altRoute = $this->fetchViaAlternative($sLat, $sLng, $eLat, $eLng, $routes[0]);
-                            if ($altRoute !== null) {
+                        // If OSRM returned fewer than 3 routes on a trip > 500m, probe perpendicular midpoint via-waypoints
+                        // to surface up to 2 parallel alternative roads (Google Maps style: 2-3 total route options).
+                        if (count($routes) < 3 && ($routes[0]['distance'] ?? 0) > 500) {
+                            $needed = 3 - count($routes);
+                            $extraRoutes = $this->fetchViaAlternatives($sLat, $sLng, $eLat, $eLng, $routes, $needed);
+                            foreach ($extraRoutes as $altRoute) {
                                 $routes[] = $altRoute;
+                                if (count($routes) >= 3) {
+                                    break;
+                                }
                             }
                         }
 
                         return [
                             'code' => 'Ok',
-                            'routes' => $routes,
+                            'routes' => array_slice($routes, 0, 3),
                             'source' => 'server_proxy'
                         ];
                     }
@@ -100,11 +104,12 @@ class HighwayNavigationController extends Controller
         return response()->json($cachedData);
     }
 
-    private function fetchViaAlternative(float $sLat, float $sLng, float $eLat, float $eLng, array $primaryRoute): ?array
+    private function fetchViaAlternatives(float $sLat, float $sLng, float $eLat, float $eLng, array $existingRoutes, int $needed = 2): array
     {
+        $primaryRoute = $existingRoutes[0] ?? null;
         $primaryDist = (float) ($primaryRoute['distance'] ?? 0);
-        if ($primaryDist <= 500) {
-            return null;
+        if ($primaryDist <= 500 || $needed <= 0) {
+            return [];
         }
 
         $midLat = ($sLat + $eLat) / 2.0;
@@ -113,7 +118,7 @@ class HighwayNavigationController extends Controller
         $dLng = $eLng - $sLng;
         $norm = hypot($dLat, $dLng);
         if ($norm <= 1e-6) {
-            return null;
+            return [];
         }
 
         // Offset ~350m perpendicular to the origin-destination line (both sides)
@@ -121,7 +126,13 @@ class HighwayNavigationController extends Controller
         $perpLat = (-$dLng / $norm) * $offsetDeg;
         $perpLng = ($dLat / $norm) * $offsetDeg;
 
+        $knownDists = array_map(fn ($r) => (float) ($r['distance'] ?? 0), $existingRoutes);
+        $found = [];
+
         foreach ([[$midLat + $perpLat, $midLng + $perpLng], [$midLat - $perpLat, $midLng - $perpLng]] as [$vLat, $vLng]) {
+            if (count($found) >= $needed) {
+                break;
+            }
             try {
                 $viaUrl = sprintf(
                     'https://router.project-osrm.org/route/v1/driving/%.6f,%.6f;%.6f,%.6f;%.6f,%.6f?overview=full&geometries=geojson&alternatives=false&steps=true',
@@ -135,16 +146,24 @@ class HighwayNavigationController extends Controller
                 $res = Http::withHeaders([
                     'User-Agent' => 'SubdivisionSystem-Althesa/1.0 (contact: admin@althesa.local)',
                     'Accept' => 'application/json',
-                ])->timeout(5)->get($viaUrl);
+                ])->timeout(4)->get($viaUrl);
 
                 if ($res->successful()) {
                     $json = $res->json();
                     if (isset($json['code']) && $json['code'] === 'Ok' && !empty($json['routes'][0])) {
                         $cand = $json['routes'][0];
                         $candDist = (float) ($cand['distance'] ?? 0);
-                        // Accept only if it's a reasonable detour (not a huge loop) and meaningfully different from primary
-                        if ($candDist > 0 && $candDist <= $primaryDist * 1.45 && abs($candDist - $primaryDist) > 40) {
-                            return $cand;
+                        $isDistinct = true;
+                        foreach ($knownDists as $kd) {
+                            if (abs($candDist - $kd) <= 40) {
+                                $isDistinct = false;
+                                break;
+                            }
+                        }
+                        // Accept only if it's a reasonable detour (not a huge loop) and meaningfully different from existing routes
+                        if ($candDist > 0 && $candDist <= $primaryDist * 1.45 && $isDistinct) {
+                            $found[] = $cand;
+                            $knownDists[] = $candDist;
                         }
                     }
                 }
@@ -153,7 +172,7 @@ class HighwayNavigationController extends Controller
             }
         }
 
-        return null;
+        return $found;
     }
 
     private function calculateDistance(float $lat1, float $lon1, float $lat2, float $lon2): float

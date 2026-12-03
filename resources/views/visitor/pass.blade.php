@@ -275,8 +275,8 @@
                     <span class="nav-pulse-dot"></span> <span id="hudBadgeText">Connecting to GPS...</span>
                 </div>
                 <div class="hud-top-actions">
-                    <button type="button" id="btnToggleMapMode" onclick="toggleMapLayerMode()" class="hud-tool-btn" title="Toggle Satellite layer">
-                        🛰️ Satellite
+                    <button type="button" id="hudAltRouteBtn" class="hud-alt-route-btn" style="display:none;" title="Switch alternative route">
+                        ⇄ Alt Route
                     </button>
                     <button type="button" id="hudRecenterBtn" class="hud-recenter-btn" title="Center map on your location">
                         🎯 Recenter
@@ -356,6 +356,7 @@
     let currentStatus = "{{ $visitor->status ?? '' }}";
     const endNode = @json($endNode ?? null);
     let mapInitialized = false;
+    let gisMapInstance = null;
     let pollInterval = null;
 
     function copyPin(code) {
@@ -439,12 +440,6 @@
         }
     }
 
-    function toggleMapLayerMode() {
-        if (window.toggleGISBaseLayer) {
-            window.toggleGISBaseLayer();
-        }
-    }
-
     function launchRoutingMap() {
         if (mapInitialized) return;
         mapInitialized = true;
@@ -461,7 +456,7 @@
         if (mapViewport) mapViewport.style.display = 'block';
 
         // Initialize GIS Dijkstra map with Live Hybrid Navigation
-        initGISMap('mapContainer', {
+        Promise.resolve(initGISMap('mapContainer', {
             interactive: true,
             showRouting: true,
             endNode: endNode,
@@ -471,7 +466,9 @@
             showCalibration: false,
             liveNavigation: true,
             visitorToken: accessToken
-        });
+        })).then(mapInst => {
+            if (mapInst) gisMapInstance = mapInst;
+        }).catch(err => console.warn('GIS map init warning:', err));
     }
 
     function checkLiveStatus() {
@@ -510,6 +507,16 @@
         const mapViewport = document.getElementById('mapViewport');
         if (passCardContainer) passCardContainer.style.display = 'none';
         if (mapViewport) mapViewport.style.display = 'block';
+
+        requestAnimationFrame(() => {
+            if (gisMapInstance && typeof gisMapInstance.refreshMapView === 'function') {
+                gisMapInstance.refreshMapView();
+            } else if (typeof window.refreshGISMapView === 'function') {
+                window.refreshGISMapView();
+            } else if (gisMapInstance && typeof gisMapInstance.invalidateSize === 'function') {
+                gisMapInstance.invalidateSize({ pan: false, animate: false });
+            }
+        });
     }
 
     function startVisitorGpsTracking() {
