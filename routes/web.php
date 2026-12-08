@@ -2968,6 +2968,7 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
                 'updated_at' => $now,
             ], $residentUserIds);
             \Illuminate\Support\Facades\DB::table('notifications')->insert($notifRows);
+            \App\Helpers\PushNotificationHelper::send($pushTitle, $pushBody, $residentUserIds);
         }
 
         \App\Jobs\SendAnnouncementEmails::dispatch($ann);

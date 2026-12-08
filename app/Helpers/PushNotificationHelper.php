@@ -42,6 +42,7 @@ class PushNotificationHelper
                     'accept' => 'application/json',
                     'content-type' => 'application/json'
                 ])
+                ->timeout(5)
                 ->post('https://onesignal.com/api/v1/notifications', $payload);
                 
             if (!$response->successful()) {
@@ -56,7 +57,7 @@ class PushNotificationHelper
             }
 
             return true;
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error('OneSignal exception: ' . $e->getMessage());
             return false;
         }
