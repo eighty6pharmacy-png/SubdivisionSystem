@@ -2766,23 +2766,41 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
     Route::put('/incidents/{id}/status', function (\Illuminate\Http\Request $request, $id) {
         $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'status' => ['required', \Illuminate\Validation\Rule::in([\App\Enums\IncidentStatus::Progress->value, \App\Enums\IncidentStatus::Resolved->value])],
+            'admin_reply' => 'nullable|string|max:5000',
         ]);
         if ($validator->fails()) {
             return response()->json(['success' => false, 'message' => 'Invalid incident status.'], 422);
         }
 
         $inc = \App\Models\Incident::findOrFail($id);
-        $inc->update(['status' => $request->input('status')]);
+        $updates = ['status' => $request->input('status')];
+        $replyText = $request->filled('admin_reply') ? trim((string) $request->input('admin_reply')) : '';
+        $replySaved = false;
+        if ($replyText !== '' && $replyText !== (string) ($inc->admin_reply ?? '')) {
+            $updates['admin_reply'] = $replyText;
+            $updates['replied_at'] = now();
+            $replySaved = true;
+        }
+        $inc->update($updates);
 
         if ($inc->user) {
+            $statusLabel = $request->input('status') === 'resolved' ? 'Resolved' : 'In Progress';
+            $message = "Your incident report '{$inc->subject}' status has been updated to: {$statusLabel}.";
+            if ($replySaved) {
+                $message .= ' Admin replied: ' . \Illuminate\Support\Str::limit($replyText, 120);
+            }
             $inc->user->notify(new \App\Notifications\WebAndPushNotification(
                 'Incident Report Update',
-                "Your incident report '{$inc->subject}' status has been updated to: {$request->input('status')}.",
+                $message,
                 'incident'
             ));
         }
 
-        return response()->json(['success' => true]);
+        return response()->json([
+            'success' => true,
+            'admin_reply' => $inc->admin_reply,
+            'replied_at' => $inc->replied_at ? $inc->replied_at->toIso8601String() : null,
+        ]);
     });
 
     Route::post('/incidents/{id}/notes', function (\Illuminate\Http\Request $request, $id) {
@@ -3032,6 +3050,7 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
     });
 
     // Financing System
+    Route::get('financing/report/pdf', [\App\Http\Controllers\FinancingRecordController::class, 'reportPdf'])->name('admin.financing.report.pdf');
     Route::resource('financing', \App\Http\Controllers\FinancingRecordController::class);
     Route::post('financing/{id}/pay', [\App\Http\Controllers\FinancingRecordController::class, 'recordPayment'])->name('financing.pay');
     Route::get('financing/receipt/{paymentId}', [\App\Http\Controllers\FinancingRecordController::class, 'downloadReceipt'])->name('financing.receipt');

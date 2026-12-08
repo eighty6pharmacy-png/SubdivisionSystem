@@ -4,7 +4,7 @@
 
 @section('content')
 <link rel="stylesheet" href="{{ asset('css/admin-finance.css') }}?v={{ filemtime(public_path('css/admin-finance.css')) }}">
-<link rel="stylesheet" href="{{ asset('css/admin-incidents.css') }}">
+<link rel="stylesheet" href="{{ asset('css/admin-incidents.css') }}?v={{ filemtime(public_path('css/admin-incidents.css')) }}">
 
 @php
     $incidentsList = collect($incidents ?? []);
@@ -275,9 +275,14 @@
                         <span>🗓️ In Period:</span>
                         <span id="calPeriodTotal" style="color: #0f172a; font-weight: 800;">0</span>
                     </div>
+                    <div style="background: #f1f5f9; padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; color: #475569; display: flex; align-items: center; gap: 6px;">
+                        <span style="width: 7px; height: 7px; border-radius: 50%; background: #64748b;"></span>
+                        <span>No Action:</span>
+                        <span id="calPeriodNoAction" style="font-weight: 800;">0</span>
+                    </div>
                     <div style="background: #eff6ff; padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; color: #1d4ed8; display: flex; align-items: center; gap: 6px;">
                         <span style="width: 7px; height: 7px; border-radius: 50%; background: #3b82f6;"></span>
-                        <span>Active:</span>
+                        <span>In Progress:</span>
                         <span id="calPeriodProgress" style="font-weight: 800;">0</span>
                     </div>
                     <div style="background: #ecfdf5; padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; color: #047857; display: flex; align-items: center; gap: 6px;">
@@ -403,7 +408,7 @@
             </a>
             <div style="display: flex; gap: 10px;">
                 <button type="button" class="btn btn-outline" style="padding: 8px 16px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; font-size: 13px;" onclick="closeIncidentModal()">Cancel</button>
-                <button type="button" class="btn btn-primary" style="padding: 8px 20px; border-radius: 8px; background: #0284c7; color: #fff; font-weight: 700; font-size: 13px; border: none; cursor: pointer;" onclick="saveIncidentStatus()">Save Status</button>
+                <button type="button" class="btn btn-primary" style="padding: 8px 20px; border-radius: 8px; background: #0284c7; color: #fff; font-weight: 700; font-size: 13px; border: none; cursor: pointer;" onclick="saveIncidentStatus()">Save Changes</button>
             </div>
         </div>
     </div>
@@ -432,6 +437,51 @@
         'Utilities': '💡',
         'Others': '📁'
     };
+
+    function normalizeIncidentStatus(rawStatus) {
+        const s = (rawStatus || '').toLowerCase();
+        if (s === 'resolved') return 'resolved';
+        if (s === 'progress') return 'progress';
+        return 'no_action';
+    }
+
+    function getIncidentStatusMeta(rawStatus) {
+        const s = normalizeIncidentStatus(rawStatus);
+        if (s === 'resolved') {
+            return {
+                key: 'resolved',
+                label: 'Resolved',
+                badgeClass: 'badge-success',
+                badgeStyle: '',
+                dotClass: 'resolved',
+                tooltipColor: '#34d399',
+                borderColor: '#10b981',
+                textColor: '#059669'
+            };
+        }
+        if (s === 'progress') {
+            return {
+                key: 'progress',
+                label: 'In Progress',
+                badgeClass: 'badge-primary',
+                badgeStyle: '',
+                dotClass: 'progress',
+                tooltipColor: '#60a5fa',
+                borderColor: '#3b82f6',
+                textColor: '#2563eb'
+            };
+        }
+        return {
+            key: 'no_action',
+            label: 'No Action',
+            badgeClass: 'badge-secondary',
+            badgeStyle: 'background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1;',
+            dotClass: 'no-action',
+            tooltipColor: '#cbd5e1',
+            borderColor: '#64748b',
+            textColor: '#475569'
+        };
+    }
 
     const rawIncidents = @json($incidents);
     let currentIncidentId = null;
@@ -576,7 +626,7 @@
             const sText = ((inc.id || '') + ' ' + (inc.sub || '') + ' ' + (inc.res || '') + ' ' + (inc.desc || '') + ' ' + (inc.type || '') + ' ' + (inc.status || '')).toLowerCase();
             const matchesQuery = !query || sText.includes(query);
             const matchesCat = (category === 'all') || ((inc.type || '').toLowerCase() === category);
-            const curStatus = (inc.status || 'progress').toLowerCase() === 'resolved' ? 'resolved' : 'progress';
+            const curStatus = normalizeIncidentStatus(inc.status);
             const matchesStatus = (status === 'all') || (curStatus === status);
 
             let matchesDate = true;
@@ -665,6 +715,7 @@
         const pad = n => String(n).padStart(2, '0');
 
         let monthTotal = 0;
+        let monthNoAction = 0;
         let monthProgress = 0;
         let monthResolved = 0;
 
@@ -692,10 +743,13 @@
 
             monthTotal += dayIncidents.length;
             dayIncidents.forEach(inc => {
-                if ((inc.status || '').toLowerCase() === 'resolved') {
+                const st = normalizeIncidentStatus(inc.status);
+                if (st === 'resolved') {
                     monthResolved++;
-                } else {
+                } else if (st === 'progress') {
                     monthProgress++;
+                } else {
+                    monthNoAction++;
                 }
             });
 
@@ -731,9 +785,11 @@
         gridEl.innerHTML = html;
 
         const pTotal = document.getElementById('calPeriodTotal');
+        const pNoAct = document.getElementById('calPeriodNoAction');
         const pProg = document.getElementById('calPeriodProgress');
         const pRes = document.getElementById('calPeriodResolved');
         if (pTotal) pTotal.textContent = monthTotal;
+        if (pNoAct) pNoAct.textContent = monthNoAction;
         if (pProg) pProg.textContent = monthProgress;
         if (pRes) pRes.textContent = monthResolved;
     }
@@ -751,7 +807,7 @@
             else if (catLower.includes('maint')) catClass = 'cat-maintenance';
             else if (catLower.includes('util')) catClass = 'cat-utilities';
 
-            const isResolved = (inc.status || '').toLowerCase() === 'resolved';
+            const st = getIncidentStatusMeta(inc.status);
             const icon = categoryIcons[cat] || '📁';
             const ref = 'INC-' + String(inc.id).padStart(5, '0');
 
@@ -761,7 +817,7 @@
                      onmouseenter="showCalTooltip(event, '${inc.id}')"
                      onmouseleave="hideCalTooltip()"
                      data-id="${inc.id}">
-                    <span class="incident-chip-status-dot ${isResolved ? 'resolved' : 'progress'}"></span>
+                    <span class="incident-chip-status-dot ${st.dotClass}" title="${st.label}"></span>
                     <span>${icon}</span>
                     <span style="font-family: monospace; font-weight: 800;">${ref}</span>
                     <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 90px;">${escapeHtml(inc.sub)}</span>
@@ -804,6 +860,7 @@
 
         let weekHtml = '';
         let weekTotal = 0;
+        let weekNoAction = 0;
         let weekProgress = 0;
         let weekResolved = 0;
 
@@ -816,8 +873,10 @@
 
             weekTotal += dayIncidents.length;
             dayIncidents.forEach(inc => {
-                if ((inc.status || '').toLowerCase() === 'resolved') weekResolved++;
-                else weekProgress++;
+                const st = normalizeIncidentStatus(inc.status);
+                if (st === 'resolved') weekResolved++;
+                else if (st === 'progress') weekProgress++;
+                else weekNoAction++;
             });
 
             let cardsHtml = '';
@@ -825,7 +884,7 @@
                 cardsHtml = `<div style="text-align: center; color: #94a3b8; font-size: 11px; padding: 24px 0;">No incidents</div>`;
             } else {
                 dayIncidents.forEach(inc => {
-                    const isResolved = (inc.status || '').toLowerCase() === 'resolved';
+                    const st = getIncidentStatusMeta(inc.status);
                     const cat = inc.type || 'Others';
                     const icon = categoryIcons[cat] || '📁';
                     let timeStr = 'Logged';
@@ -835,7 +894,7 @@
                     }
 
                     cardsHtml += `
-                        <div onclick="openIncidentModal('${inc.id}')" style="background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; cursor: pointer; transition: transform 0.15s, box-shadow 0.15s; border-left: 3px solid ${isResolved ? '#10b981' : '#3b82f6'};" onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 4px 10px rgba(0,0,0,0.06)';" onmouseout="this.style.transform='none'; this.style.boxShadow='none';">
+                        <div onclick="openIncidentModal('${inc.id}')" style="background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; cursor: pointer; transition: transform 0.15s, box-shadow 0.15s; border-left: 3px solid ${st.borderColor};" onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 4px 10px rgba(0,0,0,0.06)';" onmouseout="this.style.transform='none'; this.style.boxShadow='none';">
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                                 <span style="font-size: 10px; font-weight: 800; color: #64748b;">${icon} ${cat}</span>
                                 <span style="font-size: 10px; color: #94a3b8; font-weight: 600;">${timeStr}</span>
@@ -848,7 +907,7 @@
                             </div>
                             <div style="margin-top: 6px; display: flex; justify-content: space-between; align-items: center; font-size: 10.5px;">
                                 <span style="font-family: monospace; font-weight: 700; color: #0284c7;">INC-${String(inc.id).padStart(5, '0')}</span>
-                                <span style="font-weight: 800; color: ${isResolved ? '#059669' : '#d97706'}; font-size: 10px;">${isResolved ? 'Resolved' : 'Active'}</span>
+                                <span style="font-weight: 800; color: ${st.textColor}; font-size: 10px;">${st.label}</span>
                             </div>
                         </div>
                     `;
@@ -874,9 +933,11 @@
         weekGridEl.innerHTML = weekHtml;
 
         const pTotal = document.getElementById('calPeriodTotal');
+        const pNoAct = document.getElementById('calPeriodNoAction');
         const pProg = document.getElementById('calPeriodProgress');
         const pRes = document.getElementById('calPeriodResolved');
         if (pTotal) pTotal.textContent = weekTotal;
+        if (pNoAct) pNoAct.textContent = weekNoAction;
         if (pProg) pProg.textContent = weekProgress;
         if (pRes) pRes.textContent = weekResolved;
     }
@@ -916,7 +977,7 @@
             `;
         } else {
             listEl.innerHTML = filtered.map(inc => {
-                const isResolved = (inc.status || '').toLowerCase() === 'resolved';
+                const st = getIncidentStatusMeta(inc.status);
                 const cat = inc.type || 'Others';
                 const icon = categoryIcons[cat] || '📁';
                 let timeStr = 'Recently';
@@ -929,8 +990,8 @@
                     <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px;">
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <span style="font-family: monospace; font-weight: 800; color: #0284c7; font-size: 13px;">INC-${String(inc.id).padStart(5, '0')}</span>
-                            <span class="badge ${isResolved ? 'badge-success' : 'badge-primary'}" style="padding: 3px 8px; font-size: 10px; font-weight: 800; border-radius: 6px; text-transform: uppercase;">
-                                ${isResolved ? 'Resolved' : 'In Progress'}
+                            <span class="badge ${st.badgeClass}" style="padding: 3px 8px; font-size: 10px; font-weight: 800; border-radius: 6px; text-transform: uppercase; ${st.badgeStyle}">
+                                ${st.label}
                             </span>
                         </div>
                         <div>
@@ -965,7 +1026,7 @@
         if (!tooltip) return;
 
         const cat = inc.type || 'Others';
-        const isResolved = (inc.status || '').toLowerCase() === 'resolved';
+        const st = getIncidentStatusMeta(inc.status);
         let timeStr = '';
         if (inc.date) {
             const d = new Date(inc.date);
@@ -977,7 +1038,7 @@
             <div style="font-size: 11px; color: #94a3b8; display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
                 <span>INC-${String(inc.id).padStart(5, '0')}</span>
                 <span>&bull;</span>
-                <span style="color: ${isResolved ? '#34d399' : '#fbbf24'}; font-weight: 700;">${isResolved ? 'Resolved' : 'In Progress'}</span>
+                <span style="color: ${st.tooltipColor}; font-weight: 700;">${st.label}</span>
             </div>
             <div style="font-size: 11px; color: #cbd5e1; line-height: 1.3;">
                 ${escapeHtml(inc.desc.substring(0, 90))}${inc.desc.length > 90 ? '...' : ''}
@@ -1231,15 +1292,25 @@
     async function saveIncidentStatus() {
         if (!currentIncidentId) return;
         const newStatus = document.getElementById('modalIncStatus').value;
+        const replyText = (document.getElementById('modalIncReply')?.value || '').trim();
         if (!newStatus) {
+            if (replyText) {
+                await sendIncidentReply();
+                closeIncidentModal();
+                return;
+            }
             if (window.Swal) {
-                Swal.fire({ icon: 'warning', text: 'Please select In Progress or Resolved.' });
+                Swal.fire({ icon: 'warning', text: 'Please select In Progress or Resolved, or type a reply.' });
             } else {
-                alert('Please select In Progress or Resolved.');
+                alert('Please select In Progress or Resolved, or type a reply.');
             }
             return;
         }
         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+        const payload = { status: newStatus };
+        if (replyText) {
+            payload.admin_reply = replyText;
+        }
         
         try {
             const response = await fetch(`/admin/incidents/${currentIncidentId}/status`, {
@@ -1249,14 +1320,18 @@
                     'X-CSRF-TOKEN': csrfToken || '',
                     'Accept': 'application/json'
                 },
-                body: JSON.stringify({ status: newStatus })
+                body: JSON.stringify(payload)
             });
             
             const result = await response.json();
             if (result.success) {
                 // Update in rawIncidents
                 const target = rawIncidents.find(i => String(i.id) === String(currentIncidentId));
-                if (target) target.status = newStatus;
+                if (target) {
+                    target.status = newStatus;
+                    if (result.admin_reply !== undefined) target.admin_reply = result.admin_reply;
+                    if (result.replied_at !== undefined) target.replied_at = result.replied_at;
+                }
 
                 // Update in DOM table row
                 const row = document.querySelector(`.incident-row[data-id="${currentIncidentId}"]`);
@@ -1274,6 +1349,10 @@
 
                 closeIncidentModal();
                 applyIncidentFilters();
+                const dayDrawer = document.getElementById('incidentDayDrawer');
+                if (dayDrawer && dayDrawer.classList.contains('open') && calSelectedDayStr) {
+                    openDayDrawer(calSelectedDayStr);
+                }
                 if (window.Swal) {
                     Swal.fire({ icon: 'success', title: 'Updated!', text: 'Incident status updated successfully.', timer: 1500, showConfirmButton: false });
                 }

@@ -265,4 +265,106 @@ class FinancingRecordController extends Controller
         $pdf->loadView('buyer.receipt_pdf', compact('hist', 'buyer', 'fin'));
         return $pdf->stream('Receipt_Financing_' . $hist->id . '.pdf');
     }
+
+    public function reportPdf(Request $request)
+    {
+        $status = $request->input('status', 'all');
+        $block = $request->input('block', 'all');
+        $sort = $request->input('sort', 'name_asc');
+        $download = $request->boolean('download');
+
+        $query = FinancingRecord::with(['buyerMasterList', 'lot'])
+            ->whereHas('buyerMasterList.reservations.downpayments');
+
+        if ($status && strtolower($status) !== 'all') {
+            $query->where('status', $status);
+        }
+
+        if ($block && strtolower((string) $block) !== 'all') {
+            $query->whereHas('lot', function ($q) use ($block) {
+                $q->where('block', $block);
+            });
+        }
+
+        $mapped = $query->get()->map(function ($rec) {
+            $buyer = $rec->buyerMasterList;
+            $fullName = trim(implode(' ', array_filter([
+                $buyer?->first_name,
+                $buyer?->middle_name,
+                $buyer?->last_name,
+            ])));
+
+            return [
+                'id' => $rec->id,
+                'buyer' => $fullName ?: 'N/A',
+                'block' => $rec->lot?->block ?? 'N/A',
+                'lot' => $rec->lot?->lot_number ?? 'N/A',
+                'method' => $rec->financing_method ?: '—',
+                'contract_price' => (float) ($rec->contract_price ?? 0),
+                'equity' => (float) ($rec->paid_by_vendee_equity ?? 0),
+                'loan_release' => (float) ($rec->loan_release ?? 0),
+                'receivables' => (float) ($rec->receivables ?? 0),
+                'amount_paid' => (float) ($rec->amount_paid ?? 0),
+                'balance' => (float) ($rec->balance ?? 0),
+                'status' => $rec->status ?: 'Pending',
+                'created_at' => $rec->created_at,
+            ];
+        });
+
+        $sorted = match ($sort) {
+            'name_desc' => $mapped->sortByDesc('buyer', SORT_NATURAL | SORT_FLAG_CASE),
+            'contract_desc' => $mapped->sortByDesc('contract_price'),
+            'contract_asc' => $mapped->sortBy('contract_price'),
+            'balance_desc' => $mapped->sortByDesc('balance'),
+            'balance_asc' => $mapped->sortBy('balance'),
+            'paid_desc' => $mapped->sortByDesc('amount_paid'),
+            'date_asc' => $mapped->sortBy(fn ($r) => $r['created_at']?->timestamp ?? 0),
+            'date_desc' => $mapped->sortByDesc(fn ($r) => $r['created_at']?->timestamp ?? 0),
+            'id_asc' => $mapped->sortBy('id'),
+            'id_desc' => $mapped->sortByDesc('id'),
+            default => $mapped->sortBy('buyer', SORT_NATURAL | SORT_FLAG_CASE),
+        };
+
+        $recordsArr = $sorted->values()->toArray();
+
+        $stats = [
+            'total' => count($recordsArr),
+            'total_contract_price' => collect($recordsArr)->sum('contract_price'),
+            'total_receivables' => collect($recordsArr)->sum('receivables'),
+            'total_paid' => collect($recordsArr)->sum('amount_paid'),
+            'total_balance' => collect($recordsArr)->sum('balance'),
+            'cleared' => collect($recordsArr)->where('status', 'Cleared')->count(),
+        ];
+
+        $sortLabels = [
+            'name_asc' => 'Alphabetical (Name A-Z)',
+            'name_desc' => 'Alphabetical (Name Z-A)',
+            'contract_desc' => 'Contract Price (Highest First)',
+            'contract_asc' => 'Contract Price (Lowest First)',
+            'balance_desc' => 'Shortfall Balance (Highest First)',
+            'balance_asc' => 'Shortfall Balance (Lowest First)',
+            'paid_desc' => 'Amount Paid (Highest First)',
+            'date_asc' => 'Date Created (Earliest to Latest)',
+            'date_desc' => 'Date Created (Latest to Earliest)',
+            'id_asc' => 'Record ID (Ascending)',
+            'id_desc' => 'Record ID (Descending)',
+        ];
+        $sortLabel = $sortLabels[$sort] ?? 'Alphabetical (Name A-Z)';
+
+        $pdf = app('dompdf.wrapper');
+        $pdf->setPaper('a4', 'landscape');
+        $pdf->loadView('admin.financing.report_pdf', [
+            'records' => $recordsArr,
+            'stats' => $stats,
+            'status' => $status,
+            'block' => $block,
+            'sort' => $sort,
+            'sortLabel' => $sortLabel,
+            'generatedAt' => now()->format('F d, Y - h:i A'),
+            'refNo' => 'REP-FIN-' . date('Ymd-His'),
+        ]);
+
+        $fileName = 'Financing_Report_' . date('Y-m-d') . '.pdf';
+        return $download ? $pdf->download($fileName) : $pdf->stream($fileName);
+    }
 }

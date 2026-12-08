@@ -45,7 +45,11 @@
             <h1>Loan & Additional Fees Tracking</h1>
             <p>Monitor loan releases, deductions, and buyer receivables.</p>
         </div>
-        <div class="bill-actions">
+        <div class="bill-actions" style="display: flex; gap: 8px;">
+            <button type="button" class="btn btn-outline" style="background: #fff; border-color: #0284c7; color: #0284c7; font-weight: 700; display: inline-flex; align-items: center;" onclick="openFinancingReportModal()">
+                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="margin-right: 8px;"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                Generate Report
+            </button>
             <button type="button" class="btn btn-primary" onclick="openNewFinancingModal()">
                 <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"
                     style="margin-right: 8px;">
@@ -357,6 +361,50 @@
         const modal = document.getElementById('newFinancingModal');
         if (modal) modal.style.display = 'none';
     }
+
+    function openFinancingReportModal() {
+        const currentStatus = document.querySelector('select[name="status"]')?.value || 'all';
+        const currentBlock = document.querySelector('select[name="block"]')?.value || 'all';
+        const statusEl = document.getElementById('reportFinStatusFilter');
+        const blockEl = document.getElementById('reportFinBlockFilter');
+        if (statusEl) {
+            statusEl.value = currentStatus || 'all';
+        }
+        if (blockEl) {
+            blockEl.value = currentBlock || 'all';
+        }
+        reloadFinancingReportPdf();
+        document.getElementById('financingReportModal').style.display = 'flex';
+    }
+
+    function closeFinancingReportModal() {
+        document.getElementById('financingReportModal').style.display = 'none';
+    }
+
+    function reloadFinancingReportPdf() {
+        const status = document.getElementById('reportFinStatusFilter')?.value || 'all';
+        const block = document.getElementById('reportFinBlockFilter')?.value || 'all';
+        const sort = document.getElementById('reportFinSortFilter')?.value || 'name_asc';
+        const base = "{{ route('admin.financing.report.pdf') }}";
+        const qs = `?status=${encodeURIComponent(status)}&block=${encodeURIComponent(block)}&sort=${encodeURIComponent(sort)}`;
+
+        const frame = document.getElementById('financingReportPdfFrame');
+        if (frame) {
+            frame.src = base + qs;
+        }
+        const dlBtn = document.getElementById('financingReportDownloadBtn');
+        if (dlBtn) {
+            dlBtn.href = base + qs + '&download=1';
+        }
+    }
+
+    function printFinancingReportPdfFrame() {
+        const frame = document.getElementById('financingReportPdfFrame');
+        if (frame && frame.contentWindow) {
+            frame.contentWindow.focus();
+            frame.contentWindow.print();
+        }
+    }
 </script>
 
 <!-- Create Financing Record Modal (matching Reservation & Downpayment popup UI) -->
@@ -415,6 +463,73 @@
                 <button type="submit" class="btn btn-primary">Generate Record</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- Official Financing PDF Report Modal -->
+<div id="financingReportModal" class="bill-modal" style="display: none; align-items: center; justify-content: center; z-index: 2100; background: rgba(15,23,42,0.7); backdrop-filter: blur(8px); padding: 20px;">
+    <div class="bill-modal-content" style="max-width: 1100px; width: 95%; max-height: 94vh; overflow: hidden; padding: 20px 24px; border-radius: 20px; background: #ffffff; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.35); display: flex; flex-direction: column;">
+
+        <!-- Controls Bar -->
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0;">
+            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <div>
+                    <span style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; display: block; margin-bottom: 4px;">Status</span>
+                    <select id="reportFinStatusFilter" class="filter-select" onchange="reloadFinancingReportPdf()" style="padding: 6px 12px; font-size: 12px; font-weight: 700; border-radius: 6px; background: #fff; border: 1px solid #cbd5e1; cursor: pointer;">
+                        <option value="all">All Statuses</option>
+                        <option value="Pending">Pending</option>
+                        <option value="Processing">Processing</option>
+                        <option value="Released">Released</option>
+                        <option value="Cleared">Cleared</option>
+                    </select>
+                </div>
+                <div>
+                    <span style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; display: block; margin-bottom: 4px;">Block</span>
+                    <select id="reportFinBlockFilter" class="filter-select" onchange="reloadFinancingReportPdf()" style="padding: 6px 12px; font-size: 12px; font-weight: 700; border-radius: 6px; background: #fff; border: 1px solid #cbd5e1; cursor: pointer;">
+                        <option value="all">All Blocks</option>
+                        @foreach($blocks as $b)
+                            <option value="{{ $b }}">Block {{ $b }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <span style="font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; display: block; margin-bottom: 4px;">Sort By</span>
+                    <select id="reportFinSortFilter" class="filter-select" onchange="reloadFinancingReportPdf()" style="padding: 6px 12px; font-size: 12px; font-weight: 700; border-radius: 6px; background: #fff; border: 1px solid #cbd5e1; cursor: pointer;">
+                        <option value="name_asc" selected>Alphabetical: Name (A to Z)</option>
+                        <option value="name_desc">Alphabetical: Name (Z to A)</option>
+                        <option value="contract_desc">Contract Price: Highest First</option>
+                        <option value="contract_asc">Contract Price: Lowest First</option>
+                        <option value="balance_desc">Shortfall Balance: Highest First</option>
+                        <option value="balance_asc">Shortfall Balance: Lowest First</option>
+                        <option value="paid_desc">Amount Paid: Highest First</option>
+                        <option value="date_desc">Date Created: Latest to Earliest</option>
+                        <option value="date_asc">Date Created: Earliest to Latest</option>
+                        <option value="id_asc">Record ID: Ascending</option>
+                        <option value="id_desc">Record ID: Descending</option>
+                    </select>
+                </div>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <a id="financingReportDownloadBtn" href="{{ route('admin.financing.report.pdf') }}?download=1" class="btn btn-primary" style="background: #0284c7; border: none; padding: 8px 16px; font-size: 12px; font-weight: 700; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: #fff;">
+                    <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                    Download PDF
+                </a>
+                <button type="button" class="btn btn-outline" onclick="printFinancingReportPdfFrame()" style="background: #fff; border: 1px solid #cbd5e1; padding: 8px 14px; font-size: 12px; font-weight: 700; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #334155;">
+                    <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+                    Print
+                </button>
+                <button type="button" class="btn btn-outline" onclick="closeFinancingReportModal()" style="background: #f1f5f9; border: 1px solid #cbd5e1; padding: 8px 14px; font-size: 12px; font-weight: 600; border-radius: 8px; cursor: pointer;">
+                    ✕ Close
+                </button>
+            </div>
+        </div>
+
+        <!-- Embedded Real PDF Viewer (Viewable in-page, no new tab) -->
+        <div style="flex: 1; min-height: 0; width: 100%;">
+            <iframe id="financingReportPdfFrame" src="about:blank" style="width: 100%; height: 75vh; border: 1px solid #e2e8f0; border-radius: 10px; background: #525659;"></iframe>
+        </div>
+
     </div>
 </div>
 @endsection

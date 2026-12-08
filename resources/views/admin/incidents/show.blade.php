@@ -150,6 +150,11 @@
         btn.textContent = 'Updating...';
 
         try {
+            const replyText = (document.getElementById('adminReplyText')?.value || '').trim();
+            const payload = { status: newStatus };
+            if (replyText) {
+                payload.admin_reply = replyText;
+            }
             const response = await fetch(`/admin/incidents/${incidentId}/status`, {
                 method: 'PUT',
                 headers: {
@@ -157,7 +162,7 @@
                     'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
                     'Accept': 'application/json'
                 },
-                body: JSON.stringify({ status: newStatus })
+                body: JSON.stringify(payload)
             });
 
             const result = await response.json();

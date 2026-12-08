@@ -602,7 +602,11 @@
 }
 
 .incident-chip-status-dot.progress {
-    background: #f59e0b;
+    background: #3b82f6;
+}
+
+.incident-chip-status-dot.no-action {
+    background: #64748b;
 }
 
 .incident-cal-more-btn {

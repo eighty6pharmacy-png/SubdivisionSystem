@@ -97,45 +97,12 @@
         </div>
     </div>
 
-    <!-- Incident List & Calendar View Container -->
+    <!-- Incident List Container -->
     <div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 20px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
         <div style="padding: 18px 24px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
             <div>
                 <h2 style="font-size: 16px; font-weight: 800; color: #0f172a; margin: 0;">My Reported Incidents</h2>
-                <p style="font-size: 12px; color: #64748b; margin: 2px 0 0 0;">View your past reports in a list or track them on the interactive monthly calendar.</p>
-            </div>
-            <div style="display: inline-flex; background: #e2e8f0; padding: 3px; border-radius: 10px; gap: 3px;">
-                <button type="button" id="resTabListBtn" onclick="switchResidentView('list')" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; font-size: 12px; font-weight: 700; border-radius: 7px; border: none; cursor: pointer; transition: all 0.15s; background: #fff; color: #0f172a; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
-                    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-                    List View
-                </button>
-                <button type="button" id="resTabCalBtn" onclick="switchResidentView('calendar')" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; font-size: 12px; font-weight: 700; border-radius: 7px; border: none; cursor: pointer; transition: all 0.15s; background: transparent; color: #64748b;">
-                    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                    Calendar View
-                </button>
-            </div>
-        </div>
-
-        <!-- Resident Calendar View -->
-        <div id="residentIncidentCalendar" style="display: none; padding: 20px 24px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                    <button type="button" class="btn btn-outline" onclick="resCalPrev()" style="padding: 6px 12px; font-size: 13px; font-weight: 700;">‹ Prev</button>
-                    <button type="button" class="btn btn-outline" onclick="resCalToday()" style="padding: 6px 12px; font-size: 13px; font-weight: 700;">Today</button>
-                    <button type="button" class="btn btn-outline" onclick="resCalNext()" style="padding: 6px 12px; font-size: 13px; font-weight: 700;">Next ›</button>
-                    <span id="resCalMonthTitle" style="font-size: 18px; font-weight: 800; color: #0f172a; margin-left: 8px;"></span>
-                </div>
-                <div style="display: flex; gap: 8px; font-size: 12px; align-items: center;">
-                    <span style="display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #2563eb;">
-                        <span style="width: 8px; height: 8px; border-radius: 50%; background: #3b82f6;"></span> In Progress
-                    </span>
-                    <span style="display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #059669; margin-left: 8px;">
-                        <span style="width: 8px; height: 8px; border-radius: 50%; background: #10b981;"></span> Resolved
-                    </span>
-                </div>
-            </div>
-            <div class="res-cal-grid" id="resCalGrid">
-                <!-- JS populated -->
+                <p style="font-size: 12px; color: #64748b; margin: 2px 0 0 0;">Track the status and updates of your reported issues.</p>
             </div>
         </div>
 
@@ -474,139 +441,6 @@
             `;
             container.appendChild(card);
         });
-    }
-
-    let resCalDate = new Date();
-    let resCurrentView = 'list';
-
-    function switchResidentView(mode) {
-        resCurrentView = mode;
-        const listEl = document.getElementById('residentIncidentList');
-        const calEl = document.getElementById('residentIncidentCalendar');
-        const btnList = document.getElementById('resTabListBtn');
-        const btnCal = document.getElementById('resTabCalBtn');
-
-        if (mode === 'calendar') {
-            listEl.style.display = 'none';
-            calEl.style.display = 'block';
-            btnList.style.background = 'transparent';
-            btnList.style.color = '#64748b';
-            btnList.style.boxShadow = 'none';
-            btnCal.style.background = '#fff';
-            btnCal.style.color = '#0f172a';
-            btnCal.style.boxShadow = '0 1px 3px rgba(0,0,0,0.1)';
-            renderResidentCalendar();
-        } else {
-            listEl.style.display = 'block';
-            calEl.style.display = 'none';
-            btnCal.style.background = 'transparent';
-            btnCal.style.color = '#64748b';
-            btnCal.style.boxShadow = 'none';
-            btnList.style.background = '#fff';
-            btnList.style.color = '#0f172a';
-            btnList.style.boxShadow = '0 1px 3px rgba(0,0,0,0.1)';
-        }
-    }
-
-    function resCalPrev() {
-        resCalDate.setMonth(resCalDate.getMonth() - 1);
-        renderResidentCalendar();
-    }
-
-    function resCalNext() {
-        resCalDate.setMonth(resCalDate.getMonth() + 1);
-        renderResidentCalendar();
-    }
-
-    function resCalToday() {
-        resCalDate = new Date();
-        renderResidentCalendar();
-    }
-
-    function renderResidentCalendar() {
-        const titleEl = document.getElementById('resCalMonthTitle');
-        const gridEl = document.getElementById('resCalGrid');
-        if (!gridEl) return;
-
-        const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-        const year = resCalDate.getFullYear();
-        const month = resCalDate.getMonth();
-
-        if (titleEl) {
-            titleEl.textContent = `${monthNames[month]} ${year}`;
-        }
-
-        const firstDay = new Date(year, month, 1);
-        const lastDay = new Date(year, month + 1, 0);
-        const startDayIndex = firstDay.getDay();
-        const totalDays = lastDay.getDate();
-        const prevMonthLastDay = new Date(year, month, 0).getDate();
-
-        const incidentsByDate = {};
-        (mappedIncidents || []).forEach(inc => {
-            if (!inc.date) return;
-            const d = new Date(inc.date);
-            if (isNaN(d.getTime())) return;
-            const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-            if (!incidentsByDate[key]) incidentsByDate[key] = [];
-            incidentsByDate[key].push(inc);
-        });
-
-        const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-        let html = dow.map(d => `<div class="res-cal-dow">${d}</div>`).join('');
-
-        const today = new Date();
-        const isCurrentMonth = today.getFullYear() === year && today.getMonth() === month;
-
-        for (let i = startDayIndex - 1; i >= 0; i--) {
-            const dNum = prevMonthLastDay - i;
-            html += `<div class="res-cal-day other-month"><div class="res-cal-day-num">${dNum}</div></div>`;
-        }
-
-        for (let d = 1; d <= totalDays; d++) {
-            const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-            const isToday = isCurrentMonth && today.getDate() === d;
-            const dayIncidents = incidentsByDate[dateKey] || [];
-
-            let incChips = '';
-            dayIncidents.slice(0, 3).forEach(inc => {
-                const isResolved = (inc.status || '').toLowerCase() === 'resolved';
-                const bg = isResolved ? '#d1fae5' : '#dbeafe';
-                const color = isResolved ? '#065f46' : '#1e40af';
-                const border = isResolved ? '#a7f3d0' : '#bfdbfe';
-                incChips += `
-                    <div onclick="event.stopPropagation(); openDetailsModal('${inc.id}')" style="background: ${bg}; border: 1px solid ${border}; color: ${color}; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 700; display: flex; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; cursor: pointer;" title="${escapeHtml(inc.sub)}">
-                        <span style="width: 5px; height: 5px; border-radius: 50%; background: ${isResolved ? '#10b981' : '#3b82f6'}; flex-shrink: 0;"></span>
-                        <span style="overflow: hidden; text-overflow: ellipsis;">${escapeHtml(inc.sub)}</span>
-                    </div>
-                `;
-            });
-
-            if (dayIncidents.length > 3) {
-                incChips += `<div style="font-size: 9px; font-weight: 800; color: #3b82f6; margin-top: 2px;">+${dayIncidents.length - 3} more</div>`;
-            }
-
-            html += `
-                <div class="res-cal-day ${isToday ? 'today' : ''}" onclick="if(${dayIncidents.length}>0) openDetailsModal('${dayIncidents[0].id}')">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <div class="res-cal-day-num">${d}</div>
-                        ${dayIncidents.length > 0 ? `<span style="font-size: 9px; font-weight: 800; background: #eff6ff; color: #1d4ed8; padding: 1px 5px; border-radius: 999px;">${dayIncidents.length}</span>` : ''}
-                    </div>
-                    <div style="display: flex; flex-direction: column; gap: 2px; overflow: hidden;">
-                        ${incChips}
-                    </div>
-                </div>
-            `;
-        }
-
-        const currentCells = startDayIndex + totalDays;
-        const totalCellsNeeded = currentCells > 35 ? 42 : 35;
-        const remaining = totalCellsNeeded - currentCells;
-        for (let r = 1; r <= remaining; r++) {
-            html += `<div class="res-cal-day other-month"><div class="res-cal-day-num">${r}</div></div>`;
-        }
-
-        gridEl.innerHTML = html;
     }
 
     function openReportModal() {
@@ -1235,18 +1069,6 @@
         
         const timelineContainer = document.getElementById('detTimelineContainer');
         let timelineHtml = '';
-        
-        // Always show created
-        timelineHtml += `
-            <div style="display: flex; gap: 12px;">
-                <div style="width: 8px; height: 8px; background: #3b82f6; border-radius: 50%; margin-top: 6px; flex-shrink: 0;"></div>
-                <div>
-                    <div style="font-size: 13px; font-weight: 700; color: #1e293b;">Report Submitted</div>
-                    <div style="font-size: 12px; color: #64748b;">Your incident report was received by the system.</div>
-                    <div style="font-size: 11px; color: #94a3b8; margin-top: 4px;">${inc.date ? new Date(inc.date).toLocaleString('en-US', {month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'}) : 'Unknown Date'}</div>
-                </div>
-            </div>
-        `;
 
         if (inc.admin_reply) {
             timelineHtml += `
@@ -1289,6 +1111,10 @@
                     </div>
                 </div>
             `;
+        }
+
+        if (!timelineHtml) {
+            timelineHtml = `<div style="font-size: 13px; color: #64748b; background: #f8fafc; padding: 12px 14px; border-radius: 10px; border: 1px solid #e2e8f0;">No updates or replies from administration yet.</div>`;
         }
         
         timelineContainer.innerHTML = timelineHtml;
