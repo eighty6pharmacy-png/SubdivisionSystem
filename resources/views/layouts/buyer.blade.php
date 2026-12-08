@@ -104,13 +104,14 @@
             </div>
             <div class="topbar-actions" style="display: flex; align-items: center; gap: 16px;">
                 @php
+                    $isResidentUser = \Illuminate\Support\Facades\Auth::user()?->hasRole('Resident');
                     $buyerUser = \Illuminate\Support\Facades\Auth::user()?->buyerMasterList;
-                    $userLot = $selectedLot ?? $buyerUser?->lot;
+                    $userLot = $selectedLot ?? ($isResidentUser ? null : $buyerUser?->lot);
                 @endphp
                 <div id="resLotBadge" style="background: var(--res-primary-soft); color: var(--res-primary); padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 700;">
                     @if($userLot)
                         Block {{ $userLot->block }} Lot {{ $userLot->lot_number }}
-                    @elseif($buyerUser && ($buyerUser->block_no || $buyerUser->lot_no))
+                    @elseif(!$isResidentUser && $buyerUser && ($buyerUser->block_no || $buyerUser->lot_no))
                         Block {{ $buyerUser->block_no ?? '—' }} Lot {{ $buyerUser->lot_no ?? '—' }}
                     @else
                         No Assigned Lot

@@ -8,10 +8,15 @@
     <div style="margin-bottom: 32px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
         <div>
             <h1 style="font-size: 28px; font-weight: 800; color: #0f172a; margin: 0;"><i class="fas fa-history" style="margin-right: 12px; color: #3b82f6;"></i>Downpayment History</h1>
-            <p style="color: #64748b; margin-top: 8px;">View and download your past downpayment records and receipts.</p>
+            <p style="color: #64748b; margin-top: 8px;">
+                @if(isset($selectedLot) && $selectedLot)
+                    Block {{ $selectedLot->block }}, Lot {{ $selectedLot->lot_number }} •
+                @endif
+                View and download your past downpayment records and receipts.
+            </p>
         </div>
         <div>
-            <a href="{{ route('buyer.payments') }}" class="btn btn-outline" style="border-radius: 12px; font-weight: 600; padding: 10px 20px;">
+            <a href="{{ route('buyer.payments', isset($selectedLot) && $selectedLot ? ['lot_id' => $selectedLot->id] : []) }}" class="btn btn-outline" style="border-radius: 12px; font-weight: 600; padding: 10px 20px;">
                 <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="margin-right: 8px;"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
                 Back to Current Payments
             </a>

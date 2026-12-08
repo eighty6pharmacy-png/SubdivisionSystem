@@ -238,9 +238,13 @@
                 $monthsBack = max(0, $all->count() - $installmentNo + 1);
                 $dueThis = \Carbon\Carbon::parse($dp->due_date)->subMonths($monthsBack)->format('M d, Y');
             }
-            $tcp = (float) ($buyer->financingRecord?->contract_price ?? 0);
-            $blockNo = $buyer->block_no ?? 'N/A';
-            $lotNo = $buyer->lot_no ?? 'N/A';
+            $dpLot = $dp->reservation?->lot;
+            $dpFin = $dpLot
+                ? \App\Models\FinancingRecord::where('buyer_id', $buyer->id)->where('lot_id', $dpLot->id)->first()
+                : $buyer->financingRecord;
+            $tcp = (float) ($dpFin?->contract_price ?? $dpLot?->contract_price ?? 0);
+            $blockNo = $dpLot?->block ?? $buyer->block_no ?? 'N/A';
+            $lotNo = $dpLot?->lot_number ?? $buyer->lot_no ?? 'N/A';
             $itemUnit = 'mo.';
             $itemDescription = 'Downpayment — Installment ' . $installmentNo . ' of ' . $term;
             $summaryLabel = 'Total Downpayment';

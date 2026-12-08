@@ -602,14 +602,14 @@ async function initGISMap(mapElementId, options = {}) {
         });
     }
 
-    // Load Raw GeoJSONs, Database Lots, and Saved Settings in parallel (revalidate cache on deploy)
+    // Load Raw GeoJSONs (browser-cached static files), Database Lots, and Saved Settings in parallel
     const [rawAmenities, rawBufferedRoads, rawHouses, rawNetwork, rawEntrance, rawHouseNodes, lotsData, appSettings] = await Promise.all([
-        fetch('/gis-data/amenities.geojson', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({ features: [] })),
-        fetch('/gis-data/buffered_road_design.geojson', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({ features: [] })),
-        fetch('/gis-data/houses.geojson', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({ features: [] })),
-        fetch('/gis-data/roads.geojson', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({ features: [] })),
-        fetch('/gis-data/entrance_point.geojson', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({})),
-        fetch('/gis-data/house_nodes.geojson', { cache: 'no-cache' }).then(r => r.json()).catch(() => ({})),
+        fetch('/gis-data/amenities.geojson').then(r => r.json()).catch(() => ({ features: [] })),
+        fetch('/gis-data/buffered_road_design.geojson').then(r => r.json()).catch(() => ({ features: [] })),
+        fetch('/gis-data/houses.geojson').then(r => r.json()).catch(() => ({ features: [] })),
+        fetch('/gis-data/roads.geojson').then(r => r.json()).catch(() => ({ features: [] })),
+        fetch('/gis-data/entrance_point.geojson').then(r => r.json()).catch(() => ({})),
+        fetch('/gis-data/house_nodes.geojson').then(r => r.json()).catch(() => ({})),
         fetch('/api/lots', { cache: 'no-cache' }).then(r => r.ok ? r.json() : []).catch(() => []),
         fetch('/api/settings', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({}))
     ]);
@@ -3485,8 +3485,10 @@ async function initGISMap(mapElementId, options = {}) {
                     }
                 }
 
-                // If visitorToken is provided, stream live coordinates & arrival status to guard portal
-                streamVisitorLocation(curLat, curLng, forceGuardPing);
+                // If visitorToken is provided, only stream live coordinates & arrival status when inside the subdivision
+                if (inside) {
+                    streamVisitorLocation(curLat, curLng, forceGuardPing);
+                }
                 initialLiveRouteRendered = true;
                 dismissGisLoadingOverlay();
             }
@@ -3532,7 +3534,7 @@ async function initGISMap(mapElementId, options = {}) {
                             dismissGisLoadingOverlay();
                         }
                     },
-                    { enableHighAccuracy: true, timeout: 12000, maximumAge: 1000 }
+                    { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
                 );
             } else {
                 if (simTipEl) {
@@ -3779,7 +3781,7 @@ async function initGISMap(mapElementId, options = {}) {
         setGisLoadingText('Acquiring live location...');
         gisLoadingFallbackTimer = setTimeout(() => {
             dismissGisLoadingOverlay();
-        }, 10000);
+        }, 2500);
     } else {
         dismissGisLoadingOverlay();
     }

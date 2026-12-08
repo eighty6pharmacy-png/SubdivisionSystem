@@ -49,7 +49,7 @@ class HighwayNavigationController extends Controller
                 $response = Http::withHeaders([
                     'User-Agent' => 'SubdivisionSystem-Althesa/1.0 (contact: admin@althesa.local)',
                     'Accept' => 'application/json',
-                ])->timeout(8)->get($url);
+                ])->timeout(4)->get($url);
 
                 if ($response->successful()) {
                     $json = $response->json();

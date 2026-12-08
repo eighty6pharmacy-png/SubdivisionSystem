@@ -48,7 +48,12 @@
     <div class="bill-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
         <div class="bill-title">
             <h1>Welcome, {{ $buyer->first_name }}</h1>
-            <p>Block {{ $selectedLot?->block ?? $buyer->block_no ?? '—' }}, Lot {{ $selectedLot?->lot_number ?? $buyer->lot_no ?? '—' }} • {{ $financing?->financing_method ?? 'Downpayment & Financing' }}</p>
+            @php
+                $isResidentViewer = \Illuminate\Support\Facades\Auth::user()?->hasRole('Resident');
+                $headerBlock = $selectedLot?->block ?? ($isResidentViewer ? null : $buyer->block_no);
+                $headerLot = $selectedLot?->lot_number ?? ($isResidentViewer ? null : $buyer->lot_no);
+            @endphp
+            <p>{{ ($headerBlock || $headerLot) ? ('Block ' . ($headerBlock ?? '—') . ', Lot ' . ($headerLot ?? '—')) : 'No Assigned Lot' }} • {{ $financing?->financing_method ?? 'Downpayment & Financing' }}</p>
         </div>
         @if(isset($lots) && $lots->isNotEmpty())
         <div style="display: flex; align-items: center; gap: 10px; background: #fff; padding: 8px 14px; border-radius: 14px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">

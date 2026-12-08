@@ -3,6 +3,7 @@
 @section('title', 'Visitor Access Pass | Althesa Residences')
 
 @section('content')
+<link rel="preconnect" href="https://unpkg.com" crossorigin>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <link rel="stylesheet" href="{{ asset('css/views/visitor-routing.css') }}?v={{ filemtime(public_path('css/views/visitor-routing.css')) }}">
 

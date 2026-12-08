@@ -20,11 +20,12 @@ class BuyerPortalController extends Controller
         }
 
         ['lots' => $lots, 'selectedLot' => $selectedLot] = $this->resolveBuyerLots($buyer, $request);
+        $hasNoOwnedLot = $user->hasRole('Resident') && !$selectedLot;
 
-        $downpayments = $this->downpaymentsForBuyer($buyer, 'dashboard', $selectedLot?->id);
-        $financing = $this->financingForBuyer($buyer, $selectedLot?->id, $lots->count());
+        $downpayments = $hasNoOwnedLot ? collect() : $this->downpaymentsForBuyer($buyer, 'dashboard', $selectedLot?->id);
+        $financing = $hasNoOwnedLot ? null : $this->financingForBuyer($buyer, $selectedLot?->id, $lots->count());
 
-        $calendarEvents = $this->buildPaymentCalendarEvents($downpayments, $financing);
+        $calendarEvents = $this->buildPaymentCalendarEvents($downpayments, $financing, $selectedLot?->id);
 
         $dpPaid = (float) $downpayments->sum('amount');
         $dpBalance = (float) $downpayments->sum('balance');
@@ -38,17 +39,23 @@ class BuyerPortalController extends Controller
             ? \Carbon\Carbon::parse($nextDueDp->due_date)->format('M d, Y')
             : ($dpTotal > 0 && $dpBalance <= 0 ? 'Fully Paid' : 'N/A');
 
-        $reservationQuery = $buyer->reservations()
-            ->whereIn('status', \App\Enums\ReservationStatus::activeValues());
-        if ($selectedLot) {
-            $reservationQuery->where('lot_id', $selectedLot->id);
+        if ($hasNoOwnedLot) {
+            $reservationPaid = 0.0;
+        } else {
+            $reservationQuery = $buyer->reservations()
+                ->whereIn('status', \App\Enums\ReservationStatus::activeValues());
+            if ($selectedLot) {
+                $reservationQuery->where('lot_id', $selectedLot->id);
+            }
+            $reservationPaid = (float) $reservationQuery->sum('amount');
         }
-        $reservationPaid = (float) $reservationQuery->sum('amount');
 
         $finPaid = $financing ? (float) ($financing->amount_paid ?? 0) : 0.0;
         $finBalance = $financing ? (float) ($financing->balance ?? 0) : 0.0;
         $totalPaidToDate = $reservationPaid + $dpPaid + $finPaid;
-        $tcp = (float) ($financing?->contract_price ?? $selectedLot?->contract_price ?? $buyer->lot?->contract_price ?? ($totalPaidToDate + $dpBalance + $finBalance));
+        $tcp = $hasNoOwnedLot
+            ? 0.0
+            : (float) ($financing?->contract_price ?? $selectedLot?->contract_price ?? $buyer->lot?->contract_price ?? ($totalPaidToDate + $dpBalance + $finBalance));
 
         return view('buyer.dashboard', compact(
             'buyer',
@@ -79,9 +86,10 @@ class BuyerPortalController extends Controller
         }
 
         ['lots' => $lots, 'selectedLot' => $selectedLot] = $this->resolveBuyerLots($buyer, $request);
+        $hasNoOwnedLot = $user->hasRole('Resident') && !$selectedLot;
 
-        $downpayments = $this->downpaymentsForBuyer($buyer, 'payments', $selectedLot?->id);
-        $financing = $this->financingForBuyer($buyer, $selectedLot?->id, $lots->count());
+        $downpayments = $hasNoOwnedLot ? collect() : $this->downpaymentsForBuyer($buyer, 'payments', $selectedLot?->id);
+        $financing = $hasNoOwnedLot ? null : $this->financingForBuyer($buyer, $selectedLot?->id, $lots->count());
 
         $finHistories = collect();
         if ($financing) {
@@ -92,7 +100,7 @@ class BuyerPortalController extends Controller
                 ->get();
         }
 
-        $calendarEvents = $this->buildPaymentCalendarEvents($downpayments, $financing);
+        $calendarEvents = $this->buildPaymentCalendarEvents($downpayments, $financing, $selectedLot?->id);
 
         return view('buyer.payments', compact('buyer', 'lots', 'selectedLot', 'downpayments', 'financing', 'finHistories', 'calendarEvents'));
     }
@@ -107,8 +115,9 @@ class BuyerPortalController extends Controller
         }
 
         ['lots' => $lots, 'selectedLot' => $selectedLot] = $this->resolveBuyerLots($buyer, $request);
+        $hasNoOwnedLot = $user->hasRole('Resident') && !$selectedLot;
 
-        $downpayments = $this->downpaymentsForBuyer($buyer, 'history', $selectedLot?->id);
+        $downpayments = $hasNoOwnedLot ? collect() : $this->downpaymentsForBuyer($buyer, 'history', $selectedLot?->id);
 
         $dpHistories = \Illuminate\Support\Facades\DB::table('payments')
             ->whereIn('downpayment_id', $downpayments->pluck('id'))
@@ -202,6 +211,37 @@ class BuyerPortalController extends Controller
      */
     private function resolveBuyerLots(BuyerMasterList $buyer, Request $request): array
     {
+        $user = Auth::user();
+
+        if ($user && $user->hasRole('Resident')) {
+            $lots = $user->lots()
+                ->get()
+                ->unique('id')
+                ->sortBy([
+                    fn ($a, $b) => strnatcasecmp((string) $a->block, (string) $b->block),
+                    fn ($a, $b) => strnatcasecmp((string) $a->lot_number, (string) $b->lot_number),
+                ])
+                ->values();
+
+            $requestedLotId = $request->query('lot_id');
+            $selectedLot = $requestedLotId
+                ? $lots->firstWhere('id', (int) $requestedLotId)
+                : null;
+
+            if (!$selectedLot && session('resident_selected_lot_id')) {
+                $selectedLot = $lots->firstWhere('id', (int) session('resident_selected_lot_id'));
+            }
+
+            if (!$selectedLot) {
+                $selectedLot = $lots->first();
+            }
+
+            return [
+                'lots' => $lots,
+                'selectedLot' => $selectedLot,
+            ];
+        }
+
         $reservationLots = $buyer->reservations()
             ->where(function ($query) {
                 $query->whereIn('status', ['Reserved', 'Pending', 'Converted'])
@@ -335,7 +375,7 @@ class BuyerPortalController extends Controller
         }
 
         // Verify the history belongs to this buyer
-        $dp = Downpayment::find($hist->downpayment_id);
+        $dp = Downpayment::with('reservation.lot')->find($hist->downpayment_id);
         if (!$dp || !$buyer->reservations()->where('id', $dp->reservation_id)->exists()) {
             abort(403, 'Unauthorized access to this receipt.');
         }
@@ -375,9 +415,10 @@ class BuyerPortalController extends Controller
         return $pdf->stream('Receipt_Financing_' . $hist->id . '.pdf');
     }
 
-    private function buildPaymentCalendarEvents($downpayments, $financing): array
+    private function buildPaymentCalendarEvents($downpayments, $financing, ?int $lotId = null): array
     {
         $events = [];
+        $lotParams = $lotId ? ['lot_id' => $lotId] : [];
 
         if ($downpayments->isNotEmpty()) {
             $paidRows = \Illuminate\Support\Facades\DB::table('payments')
@@ -393,7 +434,7 @@ class BuyerPortalController extends Controller
                     'id' => 'dp-paid-' . $p->id,
                     'title' => '✓ Paid • ₱' . number_format((float) $p->amount_paid, 2),
                     'start' => \Carbon\Carbon::parse($dt)->format('Y-m-d'),
-                    'url' => route('buyer.payments.dp.history'),
+                    'url' => route('buyer.payments.dp.history', $lotParams),
                     'backgroundColor' => '#dcfce7',
                     'borderColor' => '#10b981',
                     'textColor' => '#065f46',
@@ -422,7 +463,7 @@ class BuyerPortalController extends Controller
                         'id' => 'dp-due-' . $dp->id . '-' . $m,
                         'title' => ($isOverdue ? '⚠ Overdue' : ($isCurrent ? '📅 Due Now' : '🗓 Installment')) . ' • ₱' . number_format($instAmt, 2),
                         'start' => $instDate->format('Y-m-d'),
-                        'url' => route('buyer.payments'),
+                        'url' => route('buyer.payments', $lotParams),
                         'backgroundColor' => $isOverdue ? '#fee2e2' : ($isCurrent ? '#fef3c7' : '#e0e7ff'),
                         'borderColor' => $isOverdue ? '#ef4444' : ($isCurrent ? '#f59e0b' : '#4f46e5'),
                         'textColor' => $isOverdue ? '#991b1b' : ($isCurrent ? '#92400e' : '#3730a3'),
@@ -440,7 +481,7 @@ class BuyerPortalController extends Controller
                 'id' => 'fin-due-' . $financing->id,
                 'title' => '🏦 Shortfall Due • ₱' . number_format((float) $financing->balance, 2),
                 'start' => $finDue->format('Y-m-d'),
-                'url' => route('buyer.payments'),
+                'url' => route('buyer.payments', $lotParams),
                 'backgroundColor' => $isOverdue ? '#fee2e2' : '#fef3c7',
                 'borderColor' => $isOverdue ? '#ef4444' : '#f59e0b',
                 'textColor' => $isOverdue ? '#991b1b' : '#92400e',

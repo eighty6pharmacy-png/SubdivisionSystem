@@ -564,6 +564,13 @@ class VisitorController extends Controller
         ];
     }
 
+    private function isWithinSubdivisionBounds(float $lat, float $lng): bool
+    {
+        // Althesa Subdivision real-world geofence bounds (with ~35m GPS perimeter tolerance)
+        return $lat >= 13.5427 && $lat <= 13.5472
+            && $lng >= 123.2547 && $lng <= 123.2591;
+    }
+
     // Visitor transmits live GPS coordinates
     public function updateLocation(Request $request)
     {
@@ -585,6 +592,22 @@ class VisitorController extends Controller
                 'success' => false,
                 'stopped' => true,
                 'status' => $visitor->status,
+            ]);
+        }
+
+        if ($visitor->status !== 'Entered') {
+            return response()->json([
+                'success' => true,
+                'ignored' => true,
+                'reason' => 'not_entered',
+            ]);
+        }
+
+        if (!$this->isWithinSubdivisionBounds((float) $request->lat, (float) $request->lng)) {
+            return response()->json([
+                'success' => true,
+                'ignored' => true,
+                'reason' => 'outside_subdivision',
             ]);
         }
 
@@ -635,6 +658,10 @@ class VisitorController extends Controller
             ->where('status', 'Entered')
             ->whereDate('updated_at', $todayStr)
             ->get()
+            ->filter(fn ($vis) => $vis->current_lat !== null
+                && $vis->current_lng !== null
+                && $this->isWithinSubdivisionBounds((float) $vis->current_lat, (float) $vis->current_lng))
+            ->values()
             ->map(fn ($vis) => $this->formatLiveVisitorPayload($vis));
 
         return response()->json($visitors);
