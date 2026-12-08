@@ -277,7 +277,7 @@
             const lotBadge = `<span style="font-size: 11px; padding: 2px 6px; background: #e0f2fe; color: #0369a1; border-radius: 4px; font-weight: 700;">${lotText}</span>`;
 
             return `
-                <div onclick="selectFinBuyer('${b.id}')"
+                <div onclick="selectFinBuyer('${b.id}', '${b.lot_id || ''}')"
                     style="padding: 10px 14px; border-bottom: 1px solid #f1f5f9; cursor: pointer; transition: background 0.15s ease;"
                     onmouseover="this.style.background='#f8fafc'"
                     onmouseout="this.style.background='#ffffff'">
@@ -295,11 +295,13 @@
         resultsBox.style.display = 'block';
     }
 
-    function selectFinBuyer(id) {
-        const buyer = finBuyersList.find(b => String(b.id) === String(id));
+    function selectFinBuyer(id, lotId = '') {
+        const buyer = finBuyersList.find(b => String(b.id) === String(id) && (!lotId || String(b.lot_id || '') === String(lotId)));
         if (!buyer) return;
 
         document.getElementById('finBuyerId').value = buyer.id;
+        const lotInput = document.getElementById('finLotId');
+        if (lotInput) lotInput.value = buyer.lot_id || '';
         const fullName = `${buyer.last_name || ''}, ${buyer.first_name || ''}${buyer.middle_name ? ' ' + buyer.middle_name : ''}`;
         document.getElementById('finSelectedBuyerName').textContent = fullName;
         document.getElementById('finSelectedBuyerMeta').textContent = `${buyer.email ? buyer.email + ' • ' : ''}${buyer.contact_number || 'No contact'}`;
@@ -319,6 +321,8 @@
 
     function clearFinSelectedBuyer(focusInput = true) {
         document.getElementById('finBuyerId').value = '';
+        const lotInput = document.getElementById('finLotId');
+        if (lotInput) lotInput.value = '';
         const input = document.getElementById('finBuyerSearchInput');
         if (input) input.value = '';
         const results = document.getElementById('finBuyerSearchResults');
@@ -423,6 +427,7 @@
         <form action="{{ route('financing.store') }}" method="POST" onsubmit="return validateFinCreateForm(event)">
             @csrf
             <input type="hidden" name="buyer_id" id="finBuyerId" value="">
+            <input type="hidden" name="lot_id" id="finLotId" value="">
 
             <div id="finSelectedBuyerCard" style="display: none; background: #f0fdf4; border: 1.5px solid #86efac; border-radius: 14px; padding: 14px 18px; margin-bottom: 16px; justify-content: space-between; align-items: center;">
                 <div>

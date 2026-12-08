@@ -1146,7 +1146,7 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
             'collection_rate' => $dpCollectionRate,
         ];
 
-        $financeLinked = \App\Models\FinancingRecord::whereHas('buyerMasterList.reservations.downpayments');
+        $financeLinked = \App\Models\FinancingRecord::withActiveDownpayment();
         $financeRecordsAll = (clone $financeLinked)->get(['status', 'total_amt_due', 'amount_paid', 'balance', 'financing_method']);
         $finTotalDue = (float) $financeRecordsAll->sum('total_amt_due');
         $finTotalPaid = (float) $financeRecordsAll->sum('amount_paid');
@@ -2186,7 +2186,7 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
                 ]);
 
                 // "Client First" Workflow: Sync back the newly established contract details to the Masterlist
-                $buyer = \App\Models\BuyerMasterList::with('financingRecord')->find($request->input('buyer_master_list_id'));
+                $buyer = \App\Models\BuyerMasterList::find($request->input('buyer_master_list_id'));
                 if ($buyer) {
                     $lotId = \App\Models\Lot::where('block', $request->input('block'))
                         ->where('lot_number', $request->input('lot'))
@@ -2195,12 +2195,13 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
                     $buyer->save();
 
                     $equity = $grossDp;
-                    $record = $buyer->financingRecord ?? new \App\Models\FinancingRecord([
+                    $record = \App\Models\FinancingRecord::firstOrNew([
                         'buyer_id' => $buyer->id,
                         'lot_id' => $lotId,
-                        'status' => \App\Enums\FinancingStatus::Pending->value,
                     ]);
-                    $record->lot_id = $record->lot_id ?: $lotId;
+                    if (!$record->exists) {
+                        $record->status = \App\Enums\FinancingStatus::Pending->value;
+                    }
                     $record->contract_price = $contract;
                     $record->total_consideration = $contract
                         + (float) $record->mbrdc_add_fees

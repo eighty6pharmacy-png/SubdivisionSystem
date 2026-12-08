@@ -294,4 +294,9 @@ class BuyerMasterList extends Model
     {
         return $this->hasOne(FinancingRecord::class, 'buyer_id', 'id');
     }
+
+    public function financingRecords(): HasMany
+    {
+        return $this->hasMany(FinancingRecord::class, 'buyer_id', 'id');
+    }
 }

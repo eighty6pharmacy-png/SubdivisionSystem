@@ -76,4 +76,19 @@ class FinancingRecord extends Model
     {
         return $this->hasMany(Payment::class, 'financing_record_id');
     }
+
+    public function scopeWithActiveDownpayment($query)
+    {
+        return $query->whereNotNull('financing_records.lot_id')
+            ->whereExists(function ($sub) {
+                $sub->select(\Illuminate\Support\Facades\DB::raw(1))
+                    ->from('reservations')
+                    ->join('downpayments', 'downpayments.reservation_id', '=', 'reservations.id')
+                    ->whereColumn('reservations.buyer_id', 'financing_records.buyer_id')
+                    ->whereColumn('reservations.lot_id', 'financing_records.lot_id')
+                    ->whereNull('reservations.deleted_at')
+                    ->whereNull('downpayments.deleted_at')
+                    ->where('reservations.status', '!=', \App\Enums\ReservationStatus::Cancelled->value);
+            });
+    }
 }

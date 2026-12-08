@@ -64,14 +64,15 @@
         <div style="padding: 24px;">
             <form action="{{ route('financing.store') }}" method="POST">
                 @csrf
+                <input type="hidden" name="lot_id" id="createFinLotId" value="">
                 <div class="form-group">
                     <label>Select Buyer</label>
-                    <select name="buyer_id" class="form-control" required>
+                    <select name="buyer_id" class="form-control" required onchange="document.getElementById('createFinLotId').value = this.options[this.selectedIndex]?.dataset?.lotId || ''">
                         <option value="">-- Choose Buyer --</option>
                         @foreach($buyers as $buyer)
-                            <option value="{{ $buyer->id }}">
-                                {{ $buyer->first_name }} {{ $buyer->last_name }} 
-                                (Block {{ $buyer->block_no ?? 'N/A' }}, Lot {{ $buyer->lot_no ?? 'N/A' }})
+                            <option value="{{ data_get($buyer, 'id') }}" data-lot-id="{{ data_get($buyer, 'lot_id') }}">
+                                {{ data_get($buyer, 'first_name') }} {{ data_get($buyer, 'last_name') }} 
+                                (Block {{ data_get($buyer, 'block_no', 'N/A') }}, Lot {{ data_get($buyer, 'lot_no', 'N/A') }})
                             </option>
                         @endforeach
                     </select>

@@ -810,7 +810,7 @@ if (!function_exists('getDownpaymentFees')) {
     function getDownpaymentFees() {
         try {
             if (\Illuminate\Support\Facades\Schema::hasTable('downpayments') && \App\Models\Downpayment::count() > 0) {
-                return \App\Models\Downpayment::with(['reservation.lot', 'reservation.buyerMasterList.financingRecord'])
+                return \App\Models\Downpayment::with(['reservation.lot', 'reservation.buyerMasterList.financingRecords'])
                     ->orderByDesc('created_at')
                     ->orderByDesc('id')
                     ->get()
@@ -1033,7 +1033,7 @@ if (!function_exists('getDownpaymentFees')) {
                         'id' => $dp->id,
                         'buyer' => $buyerName !== '' ? $buyerName : 'Guest',
                         'contact' => $bml?->contact_number ?? 'N/A',
-                        'tcp' => (float) ($bml?->financingRecord?->contract_price ?? 0),
+                        'tcp' => (float) ($bml?->financingRecords?->firstWhere('lot_id', $res?->lot_id)?->contract_price ?? $res?->lot?->contract_price ?? 0),
                         'penalty_percentage' => (float) ($dp->penalty_percentage ?? 0),
                         'block' => $res?->lot?->block ?? 'N/A',
                         'lot' => $res?->lot?->lot_number ?? 'N/A',

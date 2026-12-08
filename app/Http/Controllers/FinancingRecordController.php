@@ -13,7 +13,7 @@ class FinancingRecordController extends Controller
     public function index(Request $request)
     {
         $query = FinancingRecord::with(['buyerMasterList', 'lot'])
-            ->whereHas('buyerMasterList.reservations.downpayments');
+            ->withActiveDownpayment();
 
         // Filtering
         if ($request->filled('status')) {
@@ -32,9 +32,9 @@ class FinancingRecordController extends Controller
             });
         }
 
-        $records = $query->orderByDesc('created_at')->paginate(15)->withQueryString();
+        $records = $query->orderByDesc('created_at')->orderByDesc('id')->paginate(15)->withQueryString();
         $blocks = \App\Models\Lot::query()
-            ->whereIn('id', FinancingRecord::whereHas('buyerMasterList.reservations.downpayments')->select('lot_id'))
+            ->whereIn('id', FinancingRecord::withActiveDownpayment()->select('lot_id'))
             ->whereNotNull('block')
             ->distinct()
             ->orderBy('block')
@@ -42,61 +42,118 @@ class FinancingRecordController extends Controller
 
         // Graphs Data
         $statusCounts = [
-            'Pending' => FinancingRecord::where('status', 'Pending')->whereHas('buyerMasterList.reservations.downpayments')->count(),
-            'Processing' => FinancingRecord::where('status', 'Processing')->whereHas('buyerMasterList.reservations.downpayments')->count(),
-            'Released' => FinancingRecord::where('status', 'Released')->whereHas('buyerMasterList.reservations.downpayments')->count(),
-            'Cleared' => FinancingRecord::where('status', 'Cleared')->whereHas('buyerMasterList.reservations.downpayments')->count(),
+            'Pending' => FinancingRecord::where('status', 'Pending')->withActiveDownpayment()->count(),
+            'Processing' => FinancingRecord::where('status', 'Processing')->withActiveDownpayment()->count(),
+            'Released' => FinancingRecord::where('status', 'Released')->withActiveDownpayment()->count(),
+            'Cleared' => FinancingRecord::where('status', 'Cleared')->withActiveDownpayment()->count(),
         ];
 
-        $linked = FinancingRecord::whereHas('buyerMasterList.reservations.downpayments');
+        $linked = FinancingRecord::withActiveDownpayment();
         $totalReceivables = (clone $linked)->sum('receivables');
         $totalPaid = (clone $linked)->sum('amount_paid');
         $totalBalances = (clone $linked)->sum('balance');
 
-        $buyersWithFinancing = FinancingRecord::pluck('buyer_id')->toArray();
-        $eligibleBuyers = BuyerMasterList::whereNotIn('id', $buyersWithFinancing)
-            ->whereHas('reservations.downpayments')
-            ->with('reservations.lot')
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->get();
+        $eligibleBuyers = $this->eligibleDownpaymentContracts();
 
         return view('admin.financing.index', compact('records', 'blocks', 'statusCounts', 'totalReceivables', 'totalPaid', 'totalBalances', 'eligibleBuyers'));
     }
 
+    private function eligibleDownpaymentContracts()
+    {
+        $existingPairs = FinancingRecord::select('buyer_id', 'lot_id')
+            ->get()
+            ->map(fn ($f) => $f->buyer_id . ':' . $f->lot_id)
+            ->flip();
+
+        return \App\Models\Reservation::with(['buyerMasterList', 'lot', 'downpayments'])
+            ->where('status', '!=', \App\Enums\ReservationStatus::Cancelled->value)
+            ->whereHas('downpayments')
+            ->whereNotNull('buyer_id')
+            ->whereNotNull('lot_id')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get()
+            ->filter(fn ($res) => $res->buyerMasterList && ! $existingPairs->has($res->buyer_id . ':' . $res->lot_id))
+            ->map(function ($res) {
+                $b = $res->buyerMasterList;
+                return [
+                    'id' => $b->id,
+                    'lot_id' => $res->lot_id,
+                    'first_name' => $b->first_name,
+                    'middle_name' => $b->middle_name,
+                    'last_name' => $b->last_name,
+                    'email' => $b->email,
+                    'contact_number' => $b->contact_number,
+                    'block_no' => $res->lot?->block ?? 'N/A',
+                    'lot_no' => $res->lot?->lot_number ?? 'N/A',
+                    'reservations' => [[
+                        'id' => $res->id,
+                        'status' => $res->status,
+                        'lot' => $res->lot ? [
+                            'id' => $res->lot->id,
+                            'block' => $res->lot->block,
+                            'lot_number' => $res->lot->lot_number,
+                        ] : null,
+                    ]],
+                ];
+            })
+            ->values();
+    }
+
     public function create()
     {
-        $buyersWithFinancing = FinancingRecord::pluck('buyer_id')->toArray();
-        $buyers = BuyerMasterList::whereNotIn('id', $buyersWithFinancing)
-            ->whereHas('reservations.downpayments')
-            ->with('reservations.lot')
-            ->get();
-            
+        $buyers = $this->eligibleDownpaymentContracts();
+
         return view('admin.financing.create', compact('buyers'));
     }
 
     public function store(Request $request)
     {
-        // Generate from Downpayment / Buyer Info
-        // Simplified store logic for now
-        $buyer = BuyerMasterList::with(['reservations.lot', 'lot'])->findOrFail($request->buyer_id);
-        $lotId = $buyer->lot_id ?? $buyer->reservations->first()?->lot_id;
+        $buyer = BuyerMasterList::findOrFail($request->buyer_id);
 
-        if (!$lotId) {
-            return back()->with('error', 'Buyer has no lot assigned.');
+        $reservationQuery = \App\Models\Reservation::with(['lot', 'downpayments'])
+            ->where('buyer_id', $buyer->id)
+            ->where('status', '!=', \App\Enums\ReservationStatus::Cancelled->value)
+            ->whereHas('downpayments')
+            ->whereNotNull('lot_id');
+
+        if ($request->filled('lot_id')) {
+            $reservationQuery->where('lot_id', (int) $request->input('lot_id'));
+        } else {
+            $existingLotIds = FinancingRecord::where('buyer_id', $buyer->id)->pluck('lot_id')->filter()->all();
+            if (! empty($existingLotIds)) {
+                $reservationQuery->whereNotIn('lot_id', $existingLotIds);
+            }
         }
 
-        if (! $buyer->reservations()->whereHas('downpayments')->exists()) {
-            return back()->with('error', 'Create a downpayment contract before adding a financing record.');
+        $reservation = $reservationQuery->orderByDesc('created_at')->orderByDesc('id')->first();
+
+        if (! $reservation || ! $reservation->lot_id) {
+            return back()->with('error', 'No eligible active downpayment lot found for this buyer.');
         }
 
-        if (FinancingRecord::where('buyer_id', $buyer->id)->exists()) {
-            return back()->with('error', 'Buyer already has an active financing record. Duplication is not allowed.');
+        $lotId = $reservation->lot_id;
+
+        if (FinancingRecord::where('buyer_id', $buyer->id)->where('lot_id', $lotId)->exists()) {
+            return back()->with('error', 'This buyer already has a financing record for that Block & Lot.');
         }
+
+        $dp = $reservation->downpayments->sortByDesc('id')->first();
+        $contractPrice = (float) ($reservation->lot?->contract_price ?? 0);
+        $netDp = $dp ? ((float) $dp->amount + (float) $dp->balance) : 0.0;
+        $equity = round($netDp + (float) ($reservation->amount ?? 0), 2);
+        $amtDueForFinancing = max(0, round($contractPrice - $equity, 2));
 
         FinancingRecord::create([
             'buyer_id' => $buyer->id,
             'lot_id' => $lotId,
+            'contract_price' => $contractPrice,
+            'total_consideration' => $contractPrice,
+            'paid_by_vendee_equity' => $equity,
+            'mbrdc_amt_due_for_financing' => $amtDueForFinancing,
+            'receivables' => $amtDueForFinancing,
+            'amount_paid' => 0,
+            'balance' => $amtDueForFinancing,
             'status' => FinancingStatus::Pending->value,
         ]);
 
@@ -274,7 +331,7 @@ class FinancingRecordController extends Controller
         $download = $request->boolean('download');
 
         $query = FinancingRecord::with(['buyerMasterList', 'lot'])
-            ->whereHas('buyerMasterList.reservations.downpayments');
+            ->withActiveDownpayment();
 
         if ($status && strtolower($status) !== 'all') {
             $query->where('status', $status);
