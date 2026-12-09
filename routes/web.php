@@ -3658,8 +3658,7 @@ Route::prefix('finance')->middleware(['auth', 'role:Finance Officer'])->group(fu
             if ($elec_bill) {
                 $prev_elec = (float)($elec_bill->previous_reading ?? 0);
                 $has_valid_elec_reading = ($elec_bill->current_reading !== null && (float)$elec_bill->current_reading > 0 && (float)$elec_bill->current_reading >= (float)$elec_bill->previous_reading);
-                $is_zero_baseline_elec_billed = ((float)$elec_bill->previous_reading == 0.0 && $elec_bill->current_reading !== null && (float)$elec_bill->current_reading == 0.0 && (float)$elec_bill->amount > 0);
-                $is_elec_billed = ((float)$elec_bill->usage_value > 0 || $has_valid_elec_reading || $is_zero_baseline_elec_billed);
+                $is_elec_billed = ((float)$elec_bill->usage_value > 0 || $has_valid_elec_reading);
                 $curr_elec = $is_elec_billed ? (float)$elec_bill->current_reading : null;
                 $priorElecBill = $elecBills->filter(function ($b) use ($dt) {
                     $c = \Carbon\Carbon::parse($b->billing_period ?: $b->created_at);
@@ -3685,8 +3684,7 @@ Route::prefix('finance')->middleware(['auth', 'role:Finance Officer'])->group(fu
             if ($water_bill) {
                 $prev_water = (float)($water_bill->previous_reading ?? 0);
                 $has_valid_water_reading = ($water_bill->current_reading !== null && (float)$water_bill->current_reading > 0 && (float)$water_bill->current_reading >= (float)$water_bill->previous_reading);
-                $is_zero_baseline_water_billed = ((float)$water_bill->previous_reading == 0.0 && $water_bill->current_reading !== null && (float)$water_bill->current_reading == 0.0 && (float)$water_bill->amount > 0);
-                $is_water_billed = ((float)$water_bill->usage_value > 0 || $has_valid_water_reading || $is_zero_baseline_water_billed);
+                $is_water_billed = ((float)$water_bill->usage_value > 0 || $has_valid_water_reading);
                 $curr_water = $is_water_billed ? (float)$water_bill->current_reading : null;
                 $priorWaterBill = $waterBills->filter(function ($b) use ($dt) {
                     $c = \Carbon\Carbon::parse($b->billing_period ?: $b->created_at);
@@ -4311,8 +4309,7 @@ Route::post('/admin/api/billing/adjust-cycle', function (\Illuminate\Http\Reques
         // Recalculate amount only for unpaid bills that already have a recorded meter reading
         if ($bill->status !== 'paid') {
             $hasRecordedReading = ((float)$bill->usage_value > 0)
-                || ($bill->current_reading !== null && (float)$bill->current_reading > 0 && (float)$bill->current_reading >= (float)$bill->previous_reading)
-                || ((float)$bill->previous_reading == 0.0 && $bill->current_reading !== null && (float)$bill->current_reading == 0.0 && (float)$bill->amount > 0);
+                || ($bill->current_reading !== null && (float)$bill->current_reading > 0 && (float)$bill->current_reading >= (float)$bill->previous_reading);
 
             if ($hasRecordedReading) {
                 if ($type === 'electricity') {
