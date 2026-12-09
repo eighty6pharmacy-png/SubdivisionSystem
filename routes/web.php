@@ -541,6 +541,31 @@ Route::prefix('guard')->middleware(['auth', 'role:Security Guard|Admin'])->group
         return view('guard.history', compact('pins'));
     });
     Route::get('/visitors/report/pdf', [\App\Http\Controllers\VisitorController::class, 'reportPdf'])->name('guard.visitors.report.pdf');
+    Route::get('/profile', function () {
+        return view('guard.profile');
+    })->name('guard.profile');
+    Route::put('/profile/password', function (\Illuminate\Http\Request $request) {
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'current_password' => ['required', 'current_password'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first()
+            ], 422);
+        }
+
+        \Illuminate\Support\Facades\Auth::user()->update([
+            'password' => \Illuminate\Support\Facades\Hash::make($request->password),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Password updated successfully.'
+        ]);
+    });
 });
 
 // API Routes for Visitors
@@ -3083,6 +3108,41 @@ Route::prefix('buyer')->middleware(['auth', 'role:Buyer|Resident', 'sync_paymong
     Route::get('/payments/financing/receipt/{id}', [\App\Http\Controllers\BuyerPortalController::class, 'downloadFinancingReceipt'])->name('buyer.payments.financing.receipt');
     Route::post('/api/downpayment/pay', [\App\Http\Controllers\BuyerPortalController::class, 'payDownpayment']);
     Route::post('/api/financing/pay', [\App\Http\Controllers\BuyerPortalController::class, 'payFinancing']);
+    Route::get('/profile', function () {
+        if (\Illuminate\Support\Facades\Auth::user()?->hasRole('Resident')) {
+            return redirect('/resident/profile');
+        }
+        return view('buyer.profile');
+    })->name('buyer.profile');
+    Route::put('/profile/password', function (\Illuminate\Http\Request $request) {
+        if (\Illuminate\Support\Facades\Auth::user()?->hasRole('Resident')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Please update your password from the Resident Profile page.'
+            ], 403);
+        }
+
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'current_password' => ['required', 'current_password'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first()
+            ], 422);
+        }
+
+        \Illuminate\Support\Facades\Auth::user()->update([
+            'password' => \Illuminate\Support\Facades\Hash::make($request->password),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Password updated successfully.'
+        ]);
+    });
 });
 
 // Resident Portal Routes
@@ -3597,7 +3657,9 @@ Route::prefix('finance')->middleware(['auth', 'role:Finance Officer'])->group(fu
             $is_elec_billed = false;
             if ($elec_bill) {
                 $prev_elec = (float)($elec_bill->previous_reading ?? 0);
-                $is_elec_billed = ((float)$elec_bill->usage_value > 0 || (float)$elec_bill->amount > 0 || ($elec_bill->current_reading !== null && (float)$elec_bill->current_reading > 0 && (float)$elec_bill->current_reading >= (float)$elec_bill->previous_reading));
+                $has_valid_elec_reading = ($elec_bill->current_reading !== null && (float)$elec_bill->current_reading > 0 && (float)$elec_bill->current_reading >= (float)$elec_bill->previous_reading);
+                $is_zero_baseline_elec_billed = ((float)$elec_bill->previous_reading == 0.0 && $elec_bill->current_reading !== null && (float)$elec_bill->current_reading == 0.0 && (float)$elec_bill->amount > 0);
+                $is_elec_billed = ((float)$elec_bill->usage_value > 0 || $has_valid_elec_reading || $is_zero_baseline_elec_billed);
                 $curr_elec = $is_elec_billed ? (float)$elec_bill->current_reading : null;
                 $priorElecBill = $elecBills->filter(function ($b) use ($dt) {
                     $c = \Carbon\Carbon::parse($b->billing_period ?: $b->created_at);
@@ -3622,7 +3684,9 @@ Route::prefix('finance')->middleware(['auth', 'role:Finance Officer'])->group(fu
             $is_water_billed = false;
             if ($water_bill) {
                 $prev_water = (float)($water_bill->previous_reading ?? 0);
-                $is_water_billed = ((float)$water_bill->usage_value > 0 || (float)$water_bill->amount > 0 || ($water_bill->current_reading !== null && (float)$water_bill->current_reading > 0 && (float)$water_bill->current_reading >= (float)$water_bill->previous_reading));
+                $has_valid_water_reading = ($water_bill->current_reading !== null && (float)$water_bill->current_reading > 0 && (float)$water_bill->current_reading >= (float)$water_bill->previous_reading);
+                $is_zero_baseline_water_billed = ((float)$water_bill->previous_reading == 0.0 && $water_bill->current_reading !== null && (float)$water_bill->current_reading == 0.0 && (float)$water_bill->amount > 0);
+                $is_water_billed = ((float)$water_bill->usage_value > 0 || $has_valid_water_reading || $is_zero_baseline_water_billed);
                 $curr_water = $is_water_billed ? (float)$water_bill->current_reading : null;
                 $priorWaterBill = $waterBills->filter(function ($b) use ($dt) {
                     $c = \Carbon\Carbon::parse($b->billing_period ?: $b->created_at);
@@ -3815,6 +3879,33 @@ Route::prefix('finance')->middleware(['auth', 'role:Finance Officer'])->group(fu
                 'total_due' => round($amount + (float)$bill->previous_balance, 2),
                 'due_date' => $bill->due_date ? \Carbon\Carbon::parse($bill->due_date)->format('M d, Y') : null
             ]
+        ]);
+    });
+
+    Route::get('/profile', function () {
+        return view('finance.profile');
+    })->name('finance.profile');
+
+    Route::put('/profile/password', function (\Illuminate\Http\Request $request) {
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'current_password' => ['required', 'current_password'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first()
+            ], 422);
+        }
+
+        \Illuminate\Support\Facades\Auth::user()->update([
+            'password' => \Illuminate\Support\Facades\Hash::make($request->password),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Password updated successfully.'
         ]);
     });
 });
@@ -4217,13 +4308,21 @@ Route::post('/admin/api/billing/adjust-cycle', function (\Illuminate\Http\Reques
         $bill->current_reading_date = $currDate;
         $bill->due_date = $dueDate;
 
-        // Recalculate amount if unpaid
+        // Recalculate amount only for unpaid bills that already have a recorded meter reading
         if ($bill->status !== 'paid') {
-            if ($type === 'electricity') {
-                $bill->amount = round((float)$bill->usage_value * $effRate, 2);
+            $hasRecordedReading = ((float)$bill->usage_value > 0)
+                || ($bill->current_reading !== null && (float)$bill->current_reading > 0 && (float)$bill->current_reading >= (float)$bill->previous_reading)
+                || ((float)$bill->previous_reading == 0.0 && $bill->current_reading !== null && (float)$bill->current_reading == 0.0 && (float)$bill->amount > 0);
+
+            if ($hasRecordedReading) {
+                if ($type === 'electricity') {
+                    $bill->amount = round((float)$bill->usage_value * $effRate, 2);
+                } else {
+                    $usage = (float)$bill->usage_value;
+                    $bill->amount = round($usage <= $effMinM3 ? $effMinRate : $effMinRate + (($usage - $effMinM3) * $effRate), 2);
+                }
             } else {
-                $usage = (float)$bill->usage_value;
-                $bill->amount = round($usage <= $effMinM3 ? $effMinRate : $effMinRate + (($usage - $effMinM3) * $effRate), 2);
+                $bill->amount = 0;
             }
         }
 

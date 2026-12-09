@@ -32,6 +32,12 @@
                 <span class="nav-icon">📊</span>
                 <span>Dashboard & Meter Reading</span>
             </a>
+
+            <div class="nav-section-label">Account</div>
+            <a href="/finance/profile" class="nav-item {{ request()->is('finance/profile') ? 'active' : '' }}">
+                <span class="nav-icon">👤</span>
+                <span>My Profile</span>
+            </a>
         </nav>
         
         <div class="sidebar-footer">

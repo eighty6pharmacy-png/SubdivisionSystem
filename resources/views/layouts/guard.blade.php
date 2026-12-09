@@ -42,6 +42,12 @@
                 <span class="nav-icon">📋</span>
                 <span>Visitors</span>
             </a>
+
+            <div class="nav-section-label">Account</div>
+            <a href="/guard/profile" class="nav-item {{ request()->is('guard/profile') ? 'active' : '' }}">
+                <span class="nav-icon">👤</span>
+                <span>My Profile</span>
+            </a>
         </nav>
         
         <div class="sidebar-footer">

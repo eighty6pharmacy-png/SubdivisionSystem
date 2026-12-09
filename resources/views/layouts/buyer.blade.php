@@ -50,6 +50,14 @@
                 <span class="nav-icon">💳</span>
                 <span>Monthly Payments</span>
             </a>
+
+            @if(!\Illuminate\Support\Facades\Auth::user()?->hasRole('Resident'))
+            <div class="nav-section-label">Account</div>
+            <a href="/buyer/profile{{ $navLotQuery }}" class="nav-item {{ request()->is('buyer/profile') ? 'active' : '' }}">
+                <span class="nav-icon">👤</span>
+                <span>My Profile</span>
+            </a>
+            @endif
         </nav>
         
         <div class="sidebar-footer">
