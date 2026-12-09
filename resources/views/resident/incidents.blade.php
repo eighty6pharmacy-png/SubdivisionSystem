@@ -992,8 +992,20 @@
                 body: formData
             });
 
-            const result = await response.json();
-            if (result.success) {
+            const rawText = await response.text();
+            let result = {};
+            try {
+                result = rawText ? JSON.parse(rawText) : {};
+            } catch (parseErr) {
+                result = {
+                    success: false,
+                    message: response.status === 413
+                        ? 'The uploaded video/photos are too large for the server limit. Please try a shorter or smaller video.'
+                        : `Server returned an unexpected response (HTTP ${response.status}).`
+                };
+            }
+
+            if (response.ok && result.success) {
                 document.getElementById('formStep1').style.display = 'none';
                 document.getElementById('formSuccess').style.display = 'block';
                 const refDisplay = result.reference_id || (result.id ? 'INC-' + String(result.id).padStart(5, '0') : 'INC-SUBMITTED');
@@ -1001,7 +1013,8 @@
                 if (refEl) refEl.textContent = refDisplay;
                 document.getElementById('modalFooter').innerHTML = '<button class="btn btn-primary" onclick="window.location.reload()" style="background: var(--res-primary); border-color: var(--res-primary); width: 100%; justify-content: center;">Done</button>';
             } else {
-                Swal.fire({ icon: 'error', text: result.message || 'Failed to submit report.' });
+                const firstValidationError = result.errors ? Object.values(result.errors).flat()[0] : null;
+                Swal.fire({ icon: 'error', text: firstValidationError || result.message || 'Failed to submit report.' });
                 if (submitBtn) {
                     submitBtn.disabled = false;
                     submitBtn.textContent = 'Submit Report';
