@@ -53,9 +53,7 @@ class FinancingRecordController extends Controller
         $totalPaid = (clone $linked)->sum('amount_paid');
         $totalBalances = (clone $linked)->sum('balance');
 
-        $eligibleBuyers = $this->eligibleDownpaymentContracts();
-
-        return view('admin.financing.index', compact('records', 'blocks', 'statusCounts', 'totalReceivables', 'totalPaid', 'totalBalances', 'eligibleBuyers'));
+        return view('admin.financing.index', compact('records', 'blocks', 'statusCounts', 'totalReceivables', 'totalPaid', 'totalBalances'));
     }
 
     private function eligibleDownpaymentContracts()
