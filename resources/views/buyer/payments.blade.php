@@ -157,10 +157,10 @@
                             <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 12px 14px;">
                                 <div style="font-size: 11px; font-weight: 800; color: #b45309; text-transform: uppercase;">Bank Transfer Pending Verification</div>
                                 <div style="font-size: 12px; color: #78350f; margin-top: 3px;">
-                                    ₱{{ number_format((float) $dpLatestBt->amount, 2) }} via {{ $dpLatestBt->bank_name }} (Ref: {{ $dpLatestBt->reference_number }})
+                                    ₱{{ number_format((float) $dpLatestBt->amount, 2) }} &bull; Ref: {{ $dpLatestBt->reference_number }}
                                 </div>
                                 <button type="button"
-                                    onclick="openSubmittedReceiptModal(@js($dpLatestBt->receipt_url), {{ $dpLatestBt->is_pdf ? 'true' : 'false' }}, @js($dpLatestBt->reference_number), @js($dpLatestBt->bank_name), {{ (float) $dpLatestBt->amount }}, @js($dpLatestBt->created_at?->timezone(config('app.timezone', 'Asia/Manila'))->format('M d, Y h:i A')))"
+                                    onclick="openSubmittedReceiptModal(@js($dpLatestBt->receipt_files), @js($dpLatestBt->reference_number), {{ (float) $dpLatestBt->amount }}, @js($dpLatestBt->created_at?->timezone(config('app.timezone', 'Asia/Manila'))->format('M d, Y h:i A')))"
                                     style="margin-top: 8px; width: 100%; background: #ffffff; border: 1px solid #f59e0b; color: #b45309; font-size: 12px; font-weight: 700; padding: 7px 12px; border-radius: 8px; cursor: pointer;">
                                     View Submitted Receipt
                                 </button>

@@ -27,6 +27,7 @@ if [ -f /assets/nginx.conf ]; then
     php-fpm -d upload_max_filesize=105M -d post_max_size=110M -d max_execution_time=120 -d memory_limit=256M -y /assets/php-fpm.conf &
     nginx -c /assets/nginx.conf
 else
-    echo "No Nginx config found. Falling back to Artisan Serve..."
-    php -d upload_max_filesize=105M -d post_max_size=110M -d max_execution_time=120 -d memory_limit=256M artisan serve --host=0.0.0.0 --port=$PORT
+    echo "No Nginx config found. Falling back to PHP built-in server..."
+    cd public
+    PHP_CLI_SERVER_WORKERS=4 exec php -d upload_max_filesize=105M -d post_max_size=110M -d max_execution_time=120 -d memory_limit=256M -S "0.0.0.0:${PORT:-8000}" ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php
 fi

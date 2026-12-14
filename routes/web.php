@@ -1780,6 +1780,14 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
             ->whereIn('status', ['unpaid', 'partially_paid'])
             ->whereNotNull('due_date')
             ->whereRaw('(COALESCE(amount, 0) + COALESCE(previous_balance, 0)) > 0')
+            ->whereNotExists(function ($sub) {
+                $sub->select(\Illuminate\Support\Facades\DB::raw(1))
+                    ->from('utility_bills as newer_bills')
+                    ->whereColumn('newer_bills.lot_id', 'utility_bills.lot_id')
+                    ->whereColumn('newer_bills.type', 'utility_bills.type')
+                    ->whereNull('newer_bills.deleted_at')
+                    ->whereRaw('COALESCE(newer_bills.billing_period, newer_bills.created_at) > COALESCE(utility_bills.billing_period, utility_bills.created_at)');
+            })
             ->where(function ($q) {
                 $q->where(function ($sub) {
                     $sub->whereNull('reminder_5d_sent_at')

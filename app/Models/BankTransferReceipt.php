@@ -57,13 +57,39 @@ class BankTransferReceipt extends Model
         return $this->belongsTo(User::class, 'verified_by');
     }
 
+    public function getReceiptFilesAttribute(): array
+    {
+        $raw = (string) ($this->receipt_path ?? '');
+        if ($raw === '') {
+            return [];
+        }
+
+        $decoded = json_decode($raw, true);
+        $paths = is_array($decoded) ? $decoded : [$raw];
+
+        return collect($paths)
+            ->filter(fn ($p) => is_string($p) && trim($p) !== '')
+            ->map(function (string $path) {
+                $clean = ltrim($path, '/');
+                $url = str_starts_with($clean, 'storage/') ? '/' . $clean : '/storage/' . $clean;
+                return [
+                    'url' => $url,
+                    'is_pdf' => str_ends_with(strtolower($clean), '.pdf'),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
     public function getReceiptUrlAttribute(): string
     {
-        return '/storage/' . ltrim((string) $this->receipt_path, '/');
+        $files = $this->receipt_files;
+        return $files[0]['url'] ?? '';
     }
 
     public function getIsPdfAttribute(): bool
     {
-        return str_ends_with(strtolower((string) $this->receipt_path), '.pdf');
+        $files = $this->receipt_files;
+        return (bool) ($files[0]['is_pdf'] ?? false);
     }
 }

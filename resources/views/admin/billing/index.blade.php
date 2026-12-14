@@ -377,9 +377,21 @@
     </div>
 
     <!-- Predictive Billing Ledger -->
+    @php
+        $pendingBtByBillId = collect($pendingBankTransfers ?? [])->keyBy('utility_bill_id');
+        $sortedBills = collect($bills)
+            ->sortByDesc(fn ($b) => $pendingBtByBillId->has($b['db_id'] ?? null) ? 1 : 0)
+            ->values()
+            ->all();
+    @endphp
     <div class="analytic-card">
-        <div class="card-title">
+        <div class="card-title" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
             <span>Electricity Billing Ledger</span>
+            @if($pendingBtByBillId->isNotEmpty())
+                <span class="card-badge" style="background: #fef3c7; color: #b45309; border: 1px solid #fde68a; font-weight: 800;">
+                    {{ $pendingBtByBillId->count() }} Pending Bank Transfer{{ $pendingBtByBillId->count() > 1 ? 's' : '' }}
+                </span>
+            @endif
         </div>
         @if(count($bills) == 0)
             <div style="text-align: center; padding: 60px 20px; background: #f8fafc; border-radius: 12px; border: 1px dashed #cbd5e1; margin-top: 20px;">
@@ -401,10 +413,18 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($bills as $bill)
-                    <tr class="bill-row" data-resident="{{ strtolower($bill['resident']) }}" data-status="{{ $bill['status'] }}" data-behavior="{{ $bill['payment_behavior'] ?? 'Not available yet' }}" data-block="{{ $bill['block'] }}" data-connection="{{ $bill['provider_managed'] ? 'casureco' : 'internal' }}">
+                    @foreach($sortedBills as $bill)
+                    @php
+                        $pendingBt = $pendingBtByBillId->get($bill['db_id'] ?? null);
+                    @endphp
+                    <tr class="bill-row" style="{{ $pendingBt ? 'background: #fffbeb;' : '' }}" data-resident="{{ strtolower($bill['resident']) }}" data-status="{{ $bill['status'] }}" data-behavior="{{ $bill['payment_behavior'] ?? 'Not available yet' }}" data-block="{{ $bill['block'] }}" data-connection="{{ $bill['provider_managed'] ? 'casureco' : 'internal' }}">
                         <td>
-                            <div style="font-weight: 700;">{{ $bill['resident'] }}</div>
+                            <div style="font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                <span>{{ $bill['resident'] }}</span>
+                                @if($pendingBt)
+                                    <span style="background: #fef3c7; color: #b45309; border: 1px solid #fde68a; padding: 2px 7px; border-radius: 9999px; font-size: 10px; font-weight: 800;">Pending Receipt</span>
+                                @endif
+                            </div>
                             <div style="font-size: 12px; color: #64748b;">
                                 {{ $bill['lot'] }}
                                 @if($bill['provider_managed'])
@@ -461,7 +481,10 @@
                             @endif
                         </td>
                         <td>
-                            <div style="display: flex; gap: 8px;">
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                @if($pendingBt)
+                                    <button type="button" class="btn btn-primary" style="padding: 6px 12px; font-size: 11px; font-weight: 800; background: #b45309; border: none; color: #fff; cursor: pointer;" onclick='openAdminBankTransferModal(@json($pendingBt))'>Review</button>
+                                @endif
                                 <button class="btn btn-outline" style="padding: 6px 10px; font-size: 11px;" onclick="viewDetail('{{ $bill['db_id'] ?? $bill['id'] }}')">View</button>
                             </div>
                         </td>

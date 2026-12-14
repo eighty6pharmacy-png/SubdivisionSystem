@@ -96,8 +96,8 @@
                 &bull; Current Month Charges: <strong>₱{{ number_format($waterCurrentMonth, 2) }}</strong>
             </div>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-end;">
-            @if(in_array($waterBill['status'], ['unpaid', 'partially_paid', 'overdue']))
+        <div class="bt-res-actions-col">
+            @if(!empty($waterBill['db_id']) && $waterRemaining > 0 && in_array($waterBill['status'], ['unpaid', 'partially_paid', 'overdue']))
                 <button onclick="payBill('{{ $waterBill['db_id'] }}')" id="payBtn" class="btn btn-primary" style="padding: 14px 24px; font-weight: 700; background: #0057B8; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;">
                     <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
                     {{ $waterIsPartial ? 'Pay Remaining Balance (₱'.number_format($waterRemaining, 2).')' : 'Pay Online (GCash, Maya, Card)' }}
@@ -106,11 +106,11 @@
                     <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 10px 14px; text-align: right; max-width: 320px;">
                         <div style="font-size: 11px; font-weight: 800; color: #b45309; text-transform: uppercase;">Bank Transfer Pending Verification</div>
                         <div style="font-size: 12px; color: #78350f; margin-top: 2px;">
-                            ₱{{ number_format((float) $waterLatestBt->amount, 2) }} via {{ $waterLatestBt->bank_name }} (Ref: {{ $waterLatestBt->reference_number }})
+                            ₱{{ number_format((float) $waterLatestBt->amount, 2) }} &bull; Ref: {{ $waterLatestBt->reference_number }}
                         </div>
                         <button type="button"
-                            onclick="openSubmittedReceiptModal(@js($waterLatestBt->receipt_url), {{ $waterLatestBt->is_pdf ? 'true' : 'false' }}, @js($waterLatestBt->reference_number), @js($waterLatestBt->bank_name), {{ (float) $waterLatestBt->amount }}, @js($waterLatestBt->created_at?->timezone(config('app.timezone', 'Asia/Manila'))->format('M d, Y h:i A')))"
-                            style="margin-top: 6px; background: #ffffff; border: 1px solid #f59e0b; color: #b45309; font-size: 11.5px; font-weight: 700; padding: 5px 12px; border-radius: 8px; cursor: pointer;">
+                            onclick="openSubmittedReceiptModal(@js($waterLatestBt->receipt_files), @js($waterLatestBt->reference_number), {{ (float) $waterLatestBt->amount }}, @js($waterLatestBt->created_at?->timezone(config('app.timezone', 'Asia/Manila'))->format('M d, Y h:i A')))"
+                            style="margin-top: 6px; background: #ffffff; border: 1px solid #f59e0b; color: #b45309; font-size: 11.5px; font-weight: 700; padding: 6px 12px; border-radius: 8px; cursor: pointer;">
                             View Submitted Receipt
                         </button>
                     </div>

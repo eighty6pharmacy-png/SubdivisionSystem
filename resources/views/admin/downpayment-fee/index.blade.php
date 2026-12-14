@@ -400,9 +400,21 @@
         </div>
 
         <!-- Downpayment Ledger -->
+        @php
+            $pendingBtByDpId = collect($pendingBankTransfers ?? [])->keyBy('downpayment_id');
+            $sortedDpBills = collect($bills)
+                ->sortByDesc(fn ($b) => $pendingBtByDpId->has($b['db_id'] ?? $b['id'] ?? null) ? 1 : 0)
+                ->values()
+                ->all();
+        @endphp
         <div class="analytic-card">
-            <div class="card-title">
+            <div class="card-title" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
                 <span>Installment Contracts</span>
+                @if($pendingBtByDpId->isNotEmpty())
+                    <span class="card-badge" style="background: #fef3c7; color: #b45309; border: 1px solid #fde68a; font-weight: 800;">
+                        {{ $pendingBtByDpId->count() }} Pending Bank Transfer{{ $pendingBtByDpId->count() > 1 ? 's' : '' }}
+                    </span>
+                @endif
             </div>
             <div class="bill-table-container">
                 <table class="bill-table">
@@ -417,17 +429,24 @@
                         </tr>
                     </thead>
                     <tbody id="dpTableBody">
-                        @forelse($bills as $bill)
+                        @forelse($sortedDpBills as $bill)
                             @php
                                 $progress = $bill['total_dp'] > 0 ? ($bill['paid_amount'] / $bill['total_dp']) * 100 : 0;
                                 $remainingBal = max(0, (float) ($bill['total_dp'] ?? 0) - (float) ($bill['paid_amount'] ?? 0));
+                                $pendingBt = $pendingBtByDpId->get($bill['db_id'] ?? $bill['id'] ?? null);
                             @endphp
                             <tr class="bill-row" id="row-{{ $bill['id'] }}"
+                                style="{{ $pendingBt ? 'background: #fffbeb;' : '' }}"
                                 data-resident="{{ strtolower($bill['buyer']) }}"
                                 data-term="{{ $bill['total_months'] }}"
                                 data-block="{{ $bill['block'] }}">
                                 <td>
-                                    <div style="font-weight: 700;">{{ $bill['buyer'] }}</div>
+                                    <div style="font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                        <span>{{ $bill['buyer'] }}</span>
+                                        @if($pendingBt)
+                                            <span style="background: #fef3c7; color: #b45309; border: 1px solid #fde68a; padding: 2px 7px; border-radius: 9999px; font-size: 10px; font-weight: 800;">Pending Receipt</span>
+                                        @endif
+                                    </div>
                                     <div style="font-size: 12px; color: #64748b;">{{ $bill['contact'] ?? 'N/A' }}</div>
                                     <div style="font-size: 12px; color: #94a3b8;">Block {{ $bill['block'] }} Lot {{ $bill['lot'] }}</div>
                                 </td>
@@ -475,8 +494,13 @@
                                     </div>
                                 </td>
                                 <td>
-                                    <button class="btn btn-outline" style="padding: 6px 10px; font-size: 11px;"
-                                        onclick="viewDetail('{{ $bill['id'] }}')">View</button>
+                                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                        @if($pendingBt)
+                                            <button type="button" class="btn btn-primary" style="padding: 6px 12px; font-size: 11px; font-weight: 800; background: #b45309; border: none; color: #fff; cursor: pointer;" onclick='openAdminBankTransferModal(@json($pendingBt))'>Review</button>
+                                        @endif
+                                        <button class="btn btn-outline" style="padding: 6px 10px; font-size: 11px;"
+                                            onclick="viewDetail('{{ $bill['id'] }}')">View</button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

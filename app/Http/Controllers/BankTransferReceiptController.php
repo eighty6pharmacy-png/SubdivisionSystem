@@ -30,12 +30,16 @@ class BankTransferReceiptController extends Controller
         $validated = $request->validate([
             'bill_id' => ['required', 'integer'],
             'amount' => ['required', 'numeric', 'min:0.01'],
-            'bank_name' => ['required', 'string', 'max:100'],
             'reference_number' => ['required', 'string', 'max:120'],
-            'notes' => ['nullable', 'string', 'max:500'],
-            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'receipts' => ['required_without:receipt', 'array', 'min:1', 'max:3'],
+            'receipts.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'receipt' => ['required_without:receipts', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
         ], [
-            'receipt.required' => 'Please upload your bank transfer receipt image or PDF.',
+            'receipts.required_without' => 'Please upload at least 1 bank transfer receipt (up to 3 files).',
+            'receipts.max' => 'You can upload a maximum of 3 receipt files.',
+            'receipts.*.mimes' => 'Each receipt must be a JPG, PNG, WEBP image or PDF file.',
+            'receipts.*.max' => 'Each receipt file must not exceed 5MB.',
+            'receipt.required_without' => 'Please upload at least 1 bank transfer receipt (up to 3 files).',
             'receipt.mimes' => 'Receipt must be a JPG, PNG, WEBP image or PDF file.',
             'receipt.max' => 'Receipt file must not exceed 5MB.',
         ]);
@@ -80,7 +84,7 @@ class BankTransferReceiptController extends Controller
             ], 422);
         }
 
-        $storedPath = $request->file('receipt')->store('payment_receipts', 'public');
+        $storedPaths = $this->storeUploadedReceipts($request);
         $category = strtolower((string) $bill->type) === 'water' ? 'water' : 'electricity';
 
         $receipt = BankTransferReceipt::create([
@@ -88,10 +92,10 @@ class BankTransferReceiptController extends Controller
             'bill_category' => $category,
             'utility_bill_id' => $bill->id,
             'amount' => $amount,
-            'bank_name' => trim($validated['bank_name']),
+            'bank_name' => 'Bank Transfer',
             'reference_number' => trim($validated['reference_number']),
-            'notes' => isset($validated['notes']) && trim($validated['notes']) !== '' ? trim($validated['notes']) : null,
-            'receipt_path' => $storedPath,
+            'notes' => null,
+            'receipt_path' => json_encode($storedPaths),
             'status' => 'pending',
         ]);
 
@@ -118,12 +122,16 @@ class BankTransferReceiptController extends Controller
         $validated = $request->validate([
             'downpayment_id' => ['required', 'integer'],
             'amount' => ['required', 'numeric', 'min:0.01'],
-            'bank_name' => ['required', 'string', 'max:100'],
             'reference_number' => ['required', 'string', 'max:120'],
-            'notes' => ['nullable', 'string', 'max:500'],
-            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'receipts' => ['required_without:receipt', 'array', 'min:1', 'max:3'],
+            'receipts.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'receipt' => ['required_without:receipts', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
         ], [
-            'receipt.required' => 'Please upload your bank transfer receipt image or PDF.',
+            'receipts.required_without' => 'Please upload at least 1 bank transfer receipt (up to 3 files).',
+            'receipts.max' => 'You can upload a maximum of 3 receipt files.',
+            'receipts.*.mimes' => 'Each receipt must be a JPG, PNG, WEBP image or PDF file.',
+            'receipts.*.max' => 'Each receipt file must not exceed 5MB.',
+            'receipt.required_without' => 'Please upload at least 1 bank transfer receipt (up to 3 files).',
             'receipt.mimes' => 'Receipt must be a JPG, PNG, WEBP image or PDF file.',
             'receipt.max' => 'Receipt file must not exceed 5MB.',
         ]);
@@ -169,17 +177,17 @@ class BankTransferReceiptController extends Controller
             ], 422);
         }
 
-        $storedPath = $request->file('receipt')->store('payment_receipts', 'public');
+        $storedPaths = $this->storeUploadedReceipts($request);
 
         $receipt = BankTransferReceipt::create([
             'user_id' => Auth::id(),
             'bill_category' => 'downpayment',
             'downpayment_id' => $dp->id,
             'amount' => $amount,
-            'bank_name' => trim($validated['bank_name']),
+            'bank_name' => 'Bank Transfer',
             'reference_number' => trim($validated['reference_number']),
-            'notes' => isset($validated['notes']) && trim($validated['notes']) !== '' ? trim($validated['notes']) : null,
-            'receipt_path' => $storedPath,
+            'notes' => null,
+            'receipt_path' => json_encode($storedPaths),
             'status' => 'pending',
         ]);
 
@@ -422,12 +430,30 @@ class BankTransferReceiptController extends Controller
                     'reference_number' => $r->reference_number,
                     'notes' => $r->notes,
                     'receipt_url' => $r->receipt_url,
+                    'receipt_files' => $r->receipt_files,
                     'is_pdf' => $r->is_pdf,
                     'submitted_at' => $r->created_at ? $r->created_at->timezone($tz)->format('M d, Y h:i A') : '',
                 ];
             })
             ->values()
             ->all();
+    }
+
+    private function storeUploadedReceipts(Request $request): array
+    {
+        $paths = [];
+        $files = $request->file('receipts');
+        if (is_array($files) && count($files) > 0) {
+            foreach (array_slice($files, 0, 3) as $file) {
+                if ($file && $file->isValid()) {
+                    $paths[] = $file->store('payment_receipts', 'public');
+                }
+            }
+        } elseif ($request->hasFile('receipt') && $request->file('receipt')->isValid()) {
+            $paths[] = $request->file('receipt')->store('payment_receipts', 'public');
+        }
+
+        return $paths;
     }
 
     private function calculateUtilityTotalDue(UtilityBill $bill): float
