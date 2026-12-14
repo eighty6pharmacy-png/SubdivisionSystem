@@ -4,12 +4,16 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\Visitor;
+use App\Models\VisitorLocationLog;
 use App\Models\User;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 class VisitorController extends Controller
 {
+    private const LOCATION_LOG_MIN_METERS = 12.0;
+    private const LOCATION_LOG_HEARTBEAT_SECONDS = 180;
+
     // For Admin / Guard viewing all visitors, or Resident viewing their own
     public function index()
     {
@@ -17,7 +21,7 @@ class VisitorController extends Controller
             return response()->json(['error' => 'Unauthenticated.'], 401);
         }
 
-        $query = Visitor::with('host.lots')->orderBy('updated_at', 'desc');
+        $query = Visitor::with('host.lots')->withCount('locationLogs')->orderBy('updated_at', 'desc');
         
         if (auth()->user()->hasRole('Resident')) {
             $query->where('resident_id', auth()->id());
@@ -81,6 +85,7 @@ class VisitorController extends Controller
                 'plate_number' => $vis->plate_number,
                 'visitor_address' => $vis->visitor_address,
                 'guard_name' => $vis->guard_name,
+                'location_logs_count' => (int) ($vis->location_logs_count ?? 0),
                 'date' => $vis->updated_at->format('Y-m-d'),
                 'date_formatted' => $vis->updated_at->format('M d, Y'),
             ];
@@ -479,6 +484,16 @@ class VisitorController extends Controller
             }
 
             $visitor->update($updateData);
+
+            if ($visitor->current_lat !== null && $visitor->current_lng !== null) {
+                $this->recordLocationLogIfNeeded(
+                    $visitor,
+                    (float) $visitor->current_lat,
+                    (float) $visitor->current_lng,
+                    (bool) $visitor->is_at_destination,
+                    'exit'
+                );
+            }
         }
 
         return response()->json([
@@ -571,6 +586,79 @@ class VisitorController extends Controller
             && $lng >= 123.2547 && $lng <= 123.2591;
     }
 
+    private function haversineMeters(float $lat1, float $lng1, float $lat2, float $lng2): float
+    {
+        $earthRadius = 6371000.0;
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLng = deg2rad($lng2 - $lng1);
+        $a = sin($dLat / 2) ** 2
+            + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * (sin($dLng / 2) ** 2);
+
+        return 2 * $earthRadius * asin(min(1.0, sqrt($a)));
+    }
+
+    private function recordLocationLogIfNeeded(
+        Visitor $visitor,
+        float $lat,
+        float $lng,
+        bool $isAtDestination,
+        ?string $forcedEvent = null
+    ): void {
+        $now = now();
+
+        if ($forcedEvent !== null) {
+            VisitorLocationLog::create([
+                'visitor_id' => $visitor->id,
+                'lat' => $lat,
+                'lng' => $lng,
+                'event_type' => $forcedEvent,
+                'is_at_destination' => $isAtDestination,
+                'recorded_at' => $now,
+            ]);
+            return;
+        }
+
+        $lastLog = VisitorLocationLog::where('visitor_id', $visitor->id)
+            ->orderByDesc('recorded_at')
+            ->orderByDesc('id')
+            ->first();
+
+        if (!$lastLog) {
+            VisitorLocationLog::create([
+                'visitor_id' => $visitor->id,
+                'lat' => $lat,
+                'lng' => $lng,
+                'event_type' => 'entry',
+                'is_at_destination' => $isAtDestination,
+                'recorded_at' => $now,
+            ]);
+            return;
+        }
+
+        $movedMeters = $this->haversineMeters((float) $lastLog->lat, (float) $lastLog->lng, $lat, $lng);
+        $elapsedSeconds = $lastLog->recorded_at ? $lastLog->recorded_at->diffInSeconds($now) : self::LOCATION_LOG_HEARTBEAT_SECONDS;
+
+        if ($movedMeters >= self::LOCATION_LOG_MIN_METERS) {
+            VisitorLocationLog::create([
+                'visitor_id' => $visitor->id,
+                'lat' => $lat,
+                'lng' => $lng,
+                'event_type' => 'movement',
+                'is_at_destination' => $isAtDestination,
+                'recorded_at' => $now,
+            ]);
+        } elseif ($elapsedSeconds >= self::LOCATION_LOG_HEARTBEAT_SECONDS) {
+            VisitorLocationLog::create([
+                'visitor_id' => $visitor->id,
+                'lat' => $lat,
+                'lng' => $lng,
+                'event_type' => 'heartbeat',
+                'is_at_destination' => $isAtDestination,
+                'recorded_at' => $now,
+            ]);
+        }
+    }
+
     // Visitor transmits live GPS coordinates
     public function updateLocation(Request $request)
     {
@@ -624,15 +712,32 @@ class VisitorController extends Controller
             'is_at_destination' => $finalAtDest,
         ];
 
-        if ($finalAtDest && empty($visitor->house_arrived_at)) {
+        $justArrivedHouse = ($finalAtDest && empty($visitor->house_arrived_at));
+        if ($justArrivedHouse) {
             $updatePayload['house_arrived_at'] = $nowTimeStr;
         }
 
-        if ($finalAtDest && $hasLeftHouse && empty($visitor->left_house_at)) {
+        $justLeftHouse = ($finalAtDest && $hasLeftHouse && empty($visitor->left_house_at));
+        if ($justLeftHouse) {
             $updatePayload['left_house_at'] = $nowTimeStr;
         }
 
         $visitor->update($updatePayload);
+
+        $forcedEvent = null;
+        if ($justArrivedHouse) {
+            $forcedEvent = 'arrived_house';
+        } elseif ($justLeftHouse) {
+            $forcedEvent = 'left_house';
+        }
+
+        $this->recordLocationLogIfNeeded(
+            $visitor,
+            (float) $request->lat,
+            (float) $request->lng,
+            $finalAtDest,
+            $forcedEvent
+        );
 
         $payload = $this->formatLiveVisitorPayload($visitor);
 
@@ -665,6 +770,61 @@ class VisitorController extends Controller
             ->map(fn ($vis) => $this->formatLiveVisitorPayload($vis));
 
         return response()->json($visitors);
+    }
+
+    // Admin & Guard: Retrieve timestamped GPS audit trail for a specific visitor
+    public function locationLogs($id)
+    {
+        if (!auth()->check() || !auth()->user()->hasAnyRole(['Admin', 'Security Guard'])) {
+            return response()->json(['error' => 'Unauthorized.'], 403);
+        }
+
+        $visitor = Visitor::with('host.lots')->findOrFail($id);
+        $tz = config('app.timezone', 'Asia/Manila');
+
+        $destination = 'Main Gate / Subdivision';
+        if ($visitor->host && $visitor->host->lots->count() > 0) {
+            $lot = $visitor->host->lots->first();
+            $destination = 'Block ' . $lot->block . ', Lot ' . $lot->lot_number;
+        } elseif ($visitor->host_name) {
+            $destination = $visitor->host_name;
+        }
+
+        $logs = VisitorLocationLog::where('visitor_id', $visitor->id)
+            ->orderBy('recorded_at')
+            ->orderBy('id')
+            ->get()
+            ->map(function (VisitorLocationLog $log) use ($tz) {
+                $dt = $log->recorded_at?->copy()->setTimezone($tz);
+                return [
+                    'id' => $log->id,
+                    'lat' => (float) $log->lat,
+                    'lng' => (float) $log->lng,
+                    'event_type' => $log->event_type,
+                    'is_at_destination' => (bool) $log->is_at_destination,
+                    'recorded_at' => $dt?->toIso8601String(),
+                    'time_formatted' => $dt ? $dt->format('h:i:s A') : 'N/A',
+                    'date_formatted' => $dt ? $dt->format('M d, Y') : 'N/A',
+                ];
+            })
+            ->values();
+
+        return response()->json([
+            'visitor' => [
+                'id' => $visitor->id,
+                'visitor_name' => $visitor->visitor_name,
+                'host_name' => $visitor->host?->name ?? ($visitor->host_name ?: 'Subdivision Resident'),
+                'destination' => $destination,
+                'status' => $visitor->status,
+                'plate_number' => $visitor->plate_number ?: 'N/A',
+                'arrival_time' => $visitor->arrival_time,
+                'house_arrived_at' => $visitor->house_arrived_at,
+                'left_house_at' => $visitor->left_house_at,
+                'exit_time' => $visitor->exit_time,
+            ],
+            'count' => $logs->count(),
+            'logs' => $logs,
+        ]);
     }
 
     // Shared PDF Report for Admin & Guard Visitor History

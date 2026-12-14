@@ -270,7 +270,7 @@
     <div class="bill-modal-content" style="max-width: 520px; width: 90%; max-height: 88vh; overflow-y: auto; padding: 28px; border-radius: 24px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25);">
         <div class="modal-header" style="padding: 0; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center;">
             <div>
-                <h2 style="font-size: 24px; font-weight: 800; color: #0f172a;">Register System User</h2>
+                <h2 style="font-size: 24px; font-weight: 800; color: #0f172a;">Register</h2>
                 <p style="font-size: 13px; color: #64748b; margin-top: 4px;">Provision new access credentials for staff or residents.</p>
             </div>
             <button class="ann-btn-icon" onclick="closeAddUserModal()" style="background: none; border: none; cursor: pointer;">
@@ -395,7 +395,7 @@
 
             <div style="background: #f0fdf4; padding: 16px; border-radius: 12px; border: 1px solid #bbf7d0; margin-top: 8px;">
                 <p style="font-size: 12px; color: #166534; line-height: 1.5; margin: 0;">
-                    <strong>Admin Control:</strong> Once you finalize registration, the system will generate a secure initial password. You can then provide this credential to the user, or have it dispatched automatically to their Gmail.
+                    <strong>Admin Control:</strong> Once you finalize registration, the system will generate a secure temporary password and email it to the user. On their first sign-in, they will be required and guided step-by-step to set their own private password before accessing the portal.
                 </p>
             </div>
 

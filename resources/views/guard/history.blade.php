@@ -161,6 +161,13 @@
                                     Entered
                                 </div>
                             @endif
+                            @if(!empty($v['db_id'] ?? $v['id'] ?? null))
+                                <div style="margin-top: 6px;">
+                                    <button type="button" onclick="openVisitorLocationAuditModal({{ (int) ($v['db_id'] ?? $v['id']) }})" style="padding: 4px 9px; font-size: 11px; font-weight: 700; border-radius: 6px; border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8; cursor: pointer;">
+                                        GPS Audit{{ !empty($v['location_logs_count']) ? ' (' . (int) $v['location_logs_count'] . ')' : '' }}
+                                    </button>
+                                </div>
+                            @endif
                         </td>
                     </tr>
                     @empty
@@ -235,6 +242,8 @@
         </div>
     </div>
 </div>
+
+@include('partials.visitor-location-audit-modal')
 @endsection
 
 @section('scripts')

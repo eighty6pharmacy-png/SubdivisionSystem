@@ -53,6 +53,9 @@
         $waterRemaining = ($waterBill['status'] ?? '') === 'paid' ? 0.0 : max(0.0, round($waterEffectiveTotal - $waterTotalPaid, 2));
         $waterIsPartial = ($waterBill['status'] ?? '') === 'partially_paid' || ($waterTotalPaid > 0 && ($waterBill['status'] ?? '') !== 'paid' && $waterRemaining > 0);
         $waterHeaderAmount = $waterIsPartial ? $waterRemaining : $waterEffectiveTotal;
+        $waterLatestBt = !empty($waterBill['db_id'])
+            ? \App\Models\BankTransferReceipt::where('utility_bill_id', $waterBill['db_id'])->latest('id')->first()
+            : null;
     @endphp
 
     <!-- Current Bill Card -->
@@ -93,12 +96,38 @@
                 &bull; Current Month Charges: <strong>₱{{ number_format($waterCurrentMonth, 2) }}</strong>
             </div>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 12px; align-items: flex-end;">
+        <div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-end;">
             @if(in_array($waterBill['status'], ['unpaid', 'partially_paid', 'overdue']))
                 <button onclick="payBill('{{ $waterBill['db_id'] }}')" id="payBtn" class="btn btn-primary" style="padding: 14px 24px; font-weight: 700; background: #0057B8; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;">
                     <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
                     {{ $waterIsPartial ? 'Pay Remaining Balance (₱'.number_format($waterRemaining, 2).')' : 'Pay Online (GCash, Maya, Card)' }}
                 </button>
+                @if($waterLatestBt && $waterLatestBt->status === 'pending')
+                    <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 10px 14px; text-align: right; max-width: 320px;">
+                        <div style="font-size: 11px; font-weight: 800; color: #b45309; text-transform: uppercase;">Bank Transfer Pending Verification</div>
+                        <div style="font-size: 12px; color: #78350f; margin-top: 2px;">
+                            ₱{{ number_format((float) $waterLatestBt->amount, 2) }} via {{ $waterLatestBt->bank_name }} (Ref: {{ $waterLatestBt->reference_number }})
+                        </div>
+                        <button type="button"
+                            onclick="openSubmittedReceiptModal(@js($waterLatestBt->receipt_url), {{ $waterLatestBt->is_pdf ? 'true' : 'false' }}, @js($waterLatestBt->reference_number), @js($waterLatestBt->bank_name), {{ (float) $waterLatestBt->amount }}, @js($waterLatestBt->created_at?->timezone(config('app.timezone', 'Asia/Manila'))->format('M d, Y h:i A')))"
+                            style="margin-top: 6px; background: #ffffff; border: 1px solid #f59e0b; color: #b45309; font-size: 11.5px; font-weight: 700; padding: 5px 12px; border-radius: 8px; cursor: pointer;">
+                            View Submitted Receipt
+                        </button>
+                    </div>
+                @else
+                    <button type="button"
+                        onclick="openBankTransferModal({ endpoint: '/resident/api/billing/bank-transfer', targetField: 'bill_id', targetId: '{{ $waterBill['db_id'] }}', title: 'Water Bill', defaultAmount: {{ $waterRemaining }}, maxAmount: {{ $waterRemaining }} })"
+                        class="btn btn-outline"
+                        style="padding: 11px 20px; font-weight: 700; border: 1.5px solid #047857; color: #047857; background: #ecfdf5; border-radius: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;">
+                        <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                        Upload Bank Transfer Receipt
+                    </button>
+                    @if($waterLatestBt && $waterLatestBt->status === 'rejected')
+                        <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 8px 12px; font-size: 11.5px; color: #b91c1c; max-width: 320px; text-align: right;">
+                            <strong>Previous receipt rejected:</strong> {{ $waterLatestBt->rejection_reason }}
+                        </div>
+                    @endif
+                @endif
             @elseif($waterBill['status'] === 'paid')
                 <div style="background: #f0fdf4; padding: 12px 24px; border-radius: 12px; border: 1px solid #bbf7d0; text-align: center;">
                     <div style="font-size: 11px; color: #065f46; font-weight: 700;">BILL SETTLED</div>
@@ -444,5 +473,7 @@
         renderWaterChart();
     });
 </script>
+
+@include('partials.bank-transfer-upload-modal')
 
 @endsection

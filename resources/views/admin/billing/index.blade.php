@@ -324,6 +324,8 @@
 
     </div>
 
+    @include('partials.admin-bank-transfer-queue', ['pendingBankTransfers' => $pendingBankTransfers ?? []])
+
     <!-- Filter Bar -->
     <div class="filter-bar">
         <div class="filter-group">
@@ -592,7 +594,7 @@
                         View Payment History
                     </button>
                     <button class="btn btn-outline" onclick="printStatementReceipt()">Print Statement</button>
-                    <button id="modalDisconnectBtn" class="btn btn-outline" style="color: #ef4444; border-color: #ef4444; margin-top: 8px;" onclick="disconnectCasureco()">Disconnect (CASURECO)</button>
+                    <button id="modalDisconnectBtn" class="btn btn-outline" style="color: #ef4444; border-color: #ef4444; margin-top: 8px;" onclick="disconnectCasureco()">Disconnect (Althesa)</button>
                     <button id="modalReconnectBtn" class="btn btn-outline" style="color: #10b981; border-color: #10b981; margin-top: 8px; display: none;" onclick="reconnectGrid()">Reconnect to Grid</button>
                 </div>
             </div>

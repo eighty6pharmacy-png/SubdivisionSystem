@@ -336,6 +336,8 @@
 
     </div>
 
+    @include('partials.admin-bank-transfer-queue', ['pendingBankTransfers' => $pendingBankTransfers ?? []])
+
     <!-- Filter Bar -->
     <div class="filter-bar">
         <div class="filter-group">

@@ -43,6 +43,7 @@ class User extends Authenticatable
         'email',
         'contact_number',
         'password',
+        'must_change_password',
         'status',
         'role',
         'joined_at',
@@ -71,6 +72,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'must_change_password' => 'boolean',
             'joined_at' => 'date',
         ];
     }
@@ -121,6 +123,24 @@ class User extends Authenticatable
     public function hasAnyRole(string|array $roles): bool
     {
         return $this->hasRole($roles);
+    }
+
+    public function dashboardPath(): string
+    {
+        if ($this->hasRole('Admin')) {
+            return '/admin/dashboard';
+        }
+        if ($this->hasRole('Security Guard')) {
+            return '/guard/dashboard';
+        }
+        if ($this->hasRole('Finance Officer')) {
+            return '/finance/dashboard';
+        }
+        if ($this->hasRole('Buyer')) {
+            return '/buyer/dashboard';
+        }
+
+        return '/resident/dashboard';
     }
 
     public function scopeRole(Builder $query, string|array $roles): Builder

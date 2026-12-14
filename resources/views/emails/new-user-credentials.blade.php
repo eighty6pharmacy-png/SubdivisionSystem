@@ -82,7 +82,7 @@
                     <tr>
                         <td style="padding: 0 40px 28px 40px;">
                             <div style="font-size: 13px; color: #475569; line-height: 1.6; background: #fffbeb; border-left: 4px solid #f59e0b; padding: 12px 16px; border-radius: 0 8px 8px 0;">
-                                <strong>Security Reminder:</strong> For your protection, please sign in using the link above and change your password immediately. Do not share your credentials with anyone.
+                                <strong>First-Time Sign-In:</strong> When you sign in for the first time using the temporary password above, the portal will guide you step-by-step to create your own private password before opening your dashboard. Do not share your credentials with anyone.
                             </div>
                         </td>
                     </tr>

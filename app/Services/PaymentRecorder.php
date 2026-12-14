@@ -7,6 +7,7 @@ use App\Enums\DownpaymentStatus;
 use App\Enums\FinancingStatus;
 use App\Enums\PaymentHistoryStatus;
 use App\Exceptions\PaymentRejectedException;
+use App\Helpers\SmsHelper;
 use App\Models\Downpayment;
 use App\Models\FinancingRecord;
 use App\Models\Payment;
@@ -15,6 +16,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -92,6 +94,10 @@ class PaymentRecorder
             updateResidentBehavior($bill->user);
         }
 
+        if ($payment->wasRecentlyCreated) {
+            $this->notifyUtilityPayment($bill, $payment);
+        }
+
         return $payment;
     }
 
@@ -142,6 +148,10 @@ class PaymentRecorder
 
         $downpayment->refresh();
 
+        if ($history->wasRecentlyCreated) {
+            $this->notifyDownpaymentPayment($downpayment, $history);
+        }
+
         return $history;
     }
 
@@ -182,6 +192,10 @@ class PaymentRecorder
         });
 
         $record->refresh();
+
+        if ($history->wasRecentlyCreated) {
+            $this->notifyFinancingPayment($record, $history);
+        }
 
         return $history;
     }
@@ -267,5 +281,91 @@ class PaymentRecorder
         }
 
         return $candidate;
+    }
+
+    private function notifyUtilityPayment(UtilityBill $bill, Payment $payment): void
+    {
+        try {
+            $bill->loadMissing(['user', 'lot.buyer']);
+
+            $contact = $bill->user?->contact_number ?: $bill->lot?->buyer?->contact_number;
+            $name = $bill->user?->name
+                ?: ($bill->billed_to_name ?: ($bill->lot?->buyer ? trim($bill->lot->buyer->first_name . ' ' . $bill->lot->buyer->last_name) : 'Valued Resident'));
+            $billTypeLabel = strtolower((string) $bill->type) === 'water' ? 'Water Bill' : 'Electricity Bill';
+            $lotLabel = $bill->lot ? "Blk {$bill->lot->block} Lot {$bill->lot->lot_number}" : null;
+            $refNo = $payment->trn ?: ('BILL-' . $bill->id);
+
+            SmsHelper::sendPaymentConfirmationSms(
+                $contact,
+                $name,
+                $billTypeLabel,
+                (float) $payment->amount_paid,
+                $lotLabel,
+                (string) ($payment->method ?: 'Office Payment'),
+                $payment->payment_date ?? now(),
+                $refNo
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Failed to send utility payment confirmation SMS: ' . $e->getMessage());
+        }
+    }
+
+    private function notifyDownpaymentPayment(Downpayment $downpayment, Payment $payment): void
+    {
+        try {
+            $downpayment->loadMissing(['reservation.buyerMasterList.user', 'reservation.user', 'reservation.lot']);
+
+            $buyer = $downpayment->reservation?->buyerMasterList;
+            $user = $downpayment->reservation?->user ?? $buyer?->user;
+            $contact = $buyer?->contact_number ?: $user?->contact_number;
+            $name = $buyer
+                ? trim($buyer->first_name . ' ' . $buyer->last_name)
+                : ($user?->name ?: 'Valued Buyer');
+            $lot = $downpayment->reservation?->lot ?? $buyer?->lot;
+            $lotLabel = $lot ? "Blk {$lot->block} Lot {$lot->lot_number}" : null;
+            $refNo = $payment->trn ?: ('DP-' . str_pad((string) $downpayment->id, 4, '0', STR_PAD_LEFT));
+
+            SmsHelper::sendPaymentConfirmationSms(
+                $contact,
+                $name,
+                'Downpayment',
+                (float) $payment->amount_paid,
+                $lotLabel,
+                (string) ($payment->method ?: 'Office Payment'),
+                $payment->payment_date ?? now(),
+                $refNo
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Failed to send downpayment payment confirmation SMS: ' . $e->getMessage());
+        }
+    }
+
+    private function notifyFinancingPayment(FinancingRecord $record, Payment $payment): void
+    {
+        try {
+            $record->loadMissing(['buyerMasterList.user', 'lot']);
+
+            $buyer = $record->buyerMasterList;
+            $contact = $buyer?->contact_number ?: $buyer?->user?->contact_number;
+            $name = $buyer
+                ? trim($buyer->first_name . ' ' . $buyer->last_name)
+                : ($buyer?->user?->name ?: 'Valued Buyer');
+            $lot = $record->lot ?? $buyer?->lot;
+            $lotLabel = $lot ? "Blk {$lot->block} Lot {$lot->lot_number}" : null;
+            $refNo = $payment->trn ?: ('FIN-' . str_pad((string) $record->id, 4, '0', STR_PAD_LEFT));
+
+            SmsHelper::sendPaymentConfirmationSms(
+                $contact,
+                $name,
+                'Financing',
+                (float) $payment->amount_paid,
+                $lotLabel,
+                (string) ($payment->method ?: 'Office Payment'),
+                $payment->payment_date ?? now(),
+                $refNo
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Failed to send financing payment confirmation SMS: ' . $e->getMessage());
+        }
     }
 }

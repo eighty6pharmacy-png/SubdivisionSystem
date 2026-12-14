@@ -10,15 +10,9 @@ Route::get('/home', function () {
     $user = \Illuminate\Support\Facades\Auth::user();
     if (!$user)
         return redirect('/login');
-    if ($user->hasRole('Admin'))
-        return redirect('/admin/dashboard');
-    if ($user->hasRole('Security Guard'))
-        return redirect('/guard/dashboard');
-    if ($user->hasRole('Finance Officer'))
-        return redirect('/finance/dashboard');
-    if ($user->hasRole('Buyer'))
-        return redirect('/buyer/dashboard');
-    return redirect('/resident/dashboard');
+    if ($user->must_change_password)
+        return redirect()->route('password.first-login');
+    return redirect($user->dashboardPath());
 });
 
 Route::get('/appointment', function () {
@@ -98,16 +92,9 @@ Route::post('/login', function (\Illuminate\Http\Request $request) {
 
         $request->session()->regenerate();
 
-        $target = '/resident/dashboard';
-        if ($user->hasRole('Admin')) {
-            $target = '/admin/dashboard';
-        } else if ($user->hasRole('Security Guard')) {
-            $target = '/guard/dashboard';
-        } else if ($user->hasRole('Finance Officer')) {
-            $target = '/finance/dashboard';
-        } else if ($user->hasRole('Buyer')) {
-            $target = '/buyer/dashboard';
-        }
+        $target = $user->must_change_password
+            ? route('password.first-login')
+            : $user->dashboardPath();
 
         return response()->json(['success' => true, 'redirect' => $target]);
     }
@@ -131,6 +118,57 @@ Route::post('/logout', function (\Illuminate\Http\Request $request) {
     $request->session()->invalidate();
     $request->session()->regenerateToken();
     return redirect('/login');
+});
+
+Route::middleware(['auth'])->group(function () {
+    Route::get('/first-login/password', function () {
+        $user = \Illuminate\Support\Facades\Auth::user();
+        if (! $user->must_change_password) {
+            return redirect($user->dashboardPath());
+        }
+
+        return view('auth.first-login-password', ['user' => $user]);
+    })->name('password.first-login');
+
+    Route::post('/first-login/password', function (\Illuminate\Http\Request $request) {
+        $user = \Illuminate\Support\Facades\Auth::user();
+
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'password' => ['required', 'string', 'min:8', 'confirmed', 'regex:/[A-Za-z]/', 'regex:/[0-9]/'],
+        ], [
+            'password.required' => 'Please enter your new password.',
+            'password.min' => 'Your new password must be at least 8 characters long.',
+            'password.confirmed' => 'The two passwords do not match. Please re-type to confirm.',
+            'password.regex' => 'Your new password must include at least one letter and one number.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        if (\Illuminate\Support\Facades\Hash::check($request->password, (string) $user->password)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Your new password must be different from your temporary password.',
+                'errors' => ['password' => ['Your new password must be different from your temporary password.']],
+            ], 422);
+        }
+
+        $user->update([
+            'password' => \Illuminate\Support\Facades\Hash::make($request->password),
+            'must_change_password' => false,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Your new password is saved! Taking you to your portal now...',
+            'redirect' => $user->dashboardPath(),
+        ]);
+    })->name('password.first-login.update');
 });
 
 Route::post('/forgot-password', function (\Illuminate\Http\Request $request) {
@@ -260,6 +298,7 @@ Route::post('/reset-password', function (\Illuminate\Http\Request $request) {
         $user = \App\Models\User::whereRaw('LOWER(email) = ?', [$email])->first();
         if ($user) {
             $user->password = $request->password;
+            $user->must_change_password = false;
             $user->save();
             \Illuminate\Support\Facades\Cache::forget(subdivisionOtpCacheKey($email));
             \Illuminate\Support\Facades\RateLimiter::clear($verifyKey);
@@ -426,6 +465,8 @@ Route::prefix('resident')->middleware(['auth', 'web', 'role:Resident', 'sync_pay
         \Illuminate\Support\Facades\Log::error('PayMongo Checkout Error: ' . json_encode($response->json()));
         return response()->json(['success' => false, 'message' => 'Failed to connect to payment gateway.', 'error' => $response->json()], 500);
     });
+
+    Route::post('/api/billing/bank-transfer', [\App\Http\Controllers\BankTransferReceiptController::class, 'submitUtilityReceipt']);
 });
 
 Route::post('/api/webhooks/paymongo', function (\Illuminate\Http\Request $request) {
@@ -559,6 +600,7 @@ Route::prefix('guard')->middleware(['auth', 'role:Security Guard|Admin'])->group
 
         \Illuminate\Support\Facades\Auth::user()->update([
             'password' => \Illuminate\Support\Facades\Hash::make($request->password),
+            'must_change_password' => false,
         ]);
 
         return response()->json([
@@ -573,6 +615,7 @@ Route::post('/api/validate-pin', [\App\Http\Controllers\VisitorController::class
 Route::post('/api/visitor/location', [\App\Http\Controllers\VisitorController::class, 'updateLocation']);
 Route::middleware(['auth'])->group(function () {
     Route::get('/api/visitors', [\App\Http\Controllers\VisitorController::class, 'index']);
+    Route::get('/api/visitors/{id}/location-logs', [\App\Http\Controllers\VisitorController::class, 'locationLogs']);
     Route::get('/api/guard/live-visitors', [\App\Http\Controllers\VisitorController::class, 'getLiveVisitors']);
     Route::post('/api/visitors', [\App\Http\Controllers\VisitorController::class, 'store']);
     Route::put('/api/visitors/{id}/approve', [\App\Http\Controllers\VisitorController::class, 'approve']);
@@ -726,6 +769,11 @@ Route::put('/api/incidents/{id}/status', function (\Illuminate\Http\Request $req
                 "Your incident report '{$inc->subject}' status has been updated to: {$request->input('status')}.",
                 'incident'
             ));
+            try {
+                \App\Helpers\SmsHelper::sendIncidentUpdateSms($inc, (string) $request->input('status'), null);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Failed to send incident status SMS: ' . $e->getMessage());
+            }
         }
         return response()->json(['success' => true]);
     }
@@ -1420,6 +1468,7 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
             'email' => $validated['email'],
             'contact_number' => $validated['contact_number'] ?? null,
             'password' => \Illuminate\Support\Facades\Hash::make($validated['password']),
+            'must_change_password' => true,
         ];
         if (! empty($validated['first_name'])) {
             $userAttributes['first_name'] = $validated['first_name'];
@@ -1766,7 +1815,8 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
             'bills' => $bills,
             'lots' => $lots,
             'stats' => $yearly_stats,
-            'validCycles' => $validCycles
+            'validCycles' => $validCycles,
+            'pendingBankTransfers' => \App\Http\Controllers\BankTransferReceiptController::pendingForCategory('electricity'),
         ]);
     });
 
@@ -1850,7 +1900,8 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
         return view('admin.water.index', [
             'bills' => getWaterBills(request('cycle'), false),
             'stats' => $yearly_stats,
-            'validCycles' => $validCycles
+            'validCycles' => $validCycles,
+            'pendingBankTransfers' => \App\Http\Controllers\BankTransferReceiptController::pendingForCategory('water'),
         ]);
     });
 
@@ -1930,6 +1981,24 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
             });
         } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
             return response()->json(['success' => false, 'message' => 'Lot already has an active reservation.'], 422);
+        }
+
+        if ((float) $res->amount > 0) {
+            try {
+                $buyerContact = $contact ?: $buyer->user?->contact_number;
+                \App\Helpers\SmsHelper::sendPaymentConfirmationSms(
+                    $buyerContact,
+                    $name ?: 'Valued Buyer',
+                    'Reservation Fee',
+                    (float) $res->amount,
+                    "Blk {$lot->block} Lot {$lot->lot_number}",
+                    'Office Payment',
+                    $res->reservation_date ?? now(),
+                    'RES-' . str_pad((string) $res->id, 4, '0', STR_PAD_LEFT)
+                );
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Failed to send reservation payment confirmation SMS: ' . $e->getMessage());
+            }
         }
 
         return response()->json(['success' => true, 'id' => $res->id]);
@@ -2588,7 +2657,8 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
         return view('admin.downpayment-fee.index', [
             'bills' => getDownpaymentFees(),
             'stats' => $yearly_stats,
-            'masterListBuyers' => $masterListBuyers
+            'masterListBuyers' => $masterListBuyers,
+            'pendingBankTransfers' => \App\Http\Controllers\BankTransferReceiptController::pendingForCategory('downpayment'),
         ]);
     });
     Route::get('/appointments/report/pdf', function (\Illuminate\Http\Request $request) {
@@ -2820,6 +2890,15 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
                 $message,
                 'incident'
             ));
+            try {
+                \App\Helpers\SmsHelper::sendIncidentUpdateSms(
+                    $inc,
+                    (string) $request->input('status'),
+                    $replySaved ? $replyText : null
+                );
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Failed to send incident status/reply SMS: ' . $e->getMessage());
+            }
         }
 
         return response()->json([
@@ -2860,6 +2939,11 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
                 "Admin replied to '{$inc->subject}': " . \Illuminate\Support\Str::limit($replyText, 120),
                 'incident'
             ));
+            try {
+                \App\Helpers\SmsHelper::sendIncidentUpdateSms($inc, null, $replyText);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Failed to send incident reply SMS: ' . $e->getMessage());
+            }
         }
 
         return response()->json([
@@ -3077,6 +3161,9 @@ Route::prefix('admin')->middleware(['auth', 'role:Admin'])->group(function () {
     });
 
     // Financing System
+    Route::post('/api/bank-transfers/{id}/approve', [\App\Http\Controllers\BankTransferReceiptController::class, 'approve']);
+    Route::post('/api/bank-transfers/{id}/reject', [\App\Http\Controllers\BankTransferReceiptController::class, 'reject']);
+
     Route::get('financing/report/pdf', [\App\Http\Controllers\FinancingRecordController::class, 'reportPdf'])->name('admin.financing.report.pdf');
     Route::resource('financing', \App\Http\Controllers\FinancingRecordController::class);
     Route::post('financing/{id}/pay', [\App\Http\Controllers\FinancingRecordController::class, 'recordPayment'])->name('financing.pay');
@@ -3107,6 +3194,7 @@ Route::prefix('buyer')->middleware(['auth', 'role:Buyer|Resident', 'sync_paymong
     Route::get('/payments/downpayment/receipt/{id}', [\App\Http\Controllers\BuyerPortalController::class, 'downloadDpReceipt'])->name('buyer.payments.dp.receipt');
     Route::get('/payments/financing/receipt/{id}', [\App\Http\Controllers\BuyerPortalController::class, 'downloadFinancingReceipt'])->name('buyer.payments.financing.receipt');
     Route::post('/api/downpayment/pay', [\App\Http\Controllers\BuyerPortalController::class, 'payDownpayment']);
+    Route::post('/api/downpayment/bank-transfer', [\App\Http\Controllers\BankTransferReceiptController::class, 'submitDownpaymentReceipt']);
     Route::post('/api/financing/pay', [\App\Http\Controllers\BuyerPortalController::class, 'payFinancing']);
     Route::get('/profile', function () {
         if (\Illuminate\Support\Facades\Auth::user()?->hasRole('Resident')) {
@@ -3136,6 +3224,7 @@ Route::prefix('buyer')->middleware(['auth', 'role:Buyer|Resident', 'sync_paymong
 
         \Illuminate\Support\Facades\Auth::user()->update([
             'password' => \Illuminate\Support\Facades\Hash::make($request->password),
+            'must_change_password' => false,
         ]);
 
         return response()->json([
@@ -3287,18 +3376,27 @@ Route::prefix('resident')->middleware(['auth', 'role:Resident', 'sync_paymongo']
     Route::put('/profile/password', function (\Illuminate\Http\Request $request) {
         $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'current_password' => ['required', 'current_password'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'password' => ['required', 'string', 'min:8', 'confirmed', 'different:current_password'],
+        ], [
+            'current_password.required' => 'Please enter your current password.',
+            'current_password.current_password' => 'Your current password is incorrect. Please check and try again.',
+            'password.required' => 'Please enter a new password.',
+            'password.min' => 'New password must be at least 8 characters long.',
+            'password.confirmed' => 'Confirm New Password does not match your new password.',
+            'password.different' => 'New password must be different from your current password.',
         ]);
 
         if ($validator->fails()) {
             return response()->json([
                 'success' => false,
-                'message' => $validator->errors()->first()
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
             ], 422);
         }
 
         \Illuminate\Support\Facades\Auth::user()->update([
             'password' => \Illuminate\Support\Facades\Hash::make($request->password),
+            'must_change_password' => false,
         ]);
 
         return response()->json([
@@ -3527,6 +3625,22 @@ Route::prefix('resident')->middleware(['auth', 'role:Resident', 'sync_paymongo']
                 'A new incident report "' . $inc->subject . '" has been submitted by a resident.',
                 'incident'
             ));
+
+            if (
+                strtolower((string) ($admin->status ?? '')) !== 'archived'
+                && !empty($admin->email)
+                && !str_ends_with($admin->email, '@buyers.invalid')
+            ) {
+                try {
+                    \Illuminate\Support\Facades\Mail::to($admin->email)->send(
+                        new \App\Mail\NewIncidentReportedMail($inc)
+                    );
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning(
+                        'Failed to send new incident email to ' . $admin->email . ': ' . $e->getMessage()
+                    );
+                }
+            }
         }
 
         return response()->json([
@@ -3558,6 +3672,11 @@ Route::prefix('resident')->middleware(['auth', 'role:Resident', 'sync_paymongo']
                     "Your incident report '{$inc->subject}' status has been updated to: {$request->input('status')}.",
                     'incident'
                 ));
+                try {
+                    \App\Helpers\SmsHelper::sendIncidentUpdateSms($inc, (string) $request->input('status'), null);
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('Failed to send incident status SMS: ' . $e->getMessage());
+                }
             }
             return response()->json(['success' => true]);
         }
@@ -3899,6 +4018,7 @@ Route::prefix('finance')->middleware(['auth', 'role:Finance Officer'])->group(fu
 
         \Illuminate\Support\Facades\Auth::user()->update([
             'password' => \Illuminate\Support\Facades\Hash::make($request->password),
+            'must_change_password' => false,
         ]);
 
         return response()->json([

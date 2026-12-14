@@ -271,6 +271,7 @@ class UserImportController extends Controller
                 'email' => $email,
                 'contact_number' => $contact,
                 'password' => Hash::make($password),
+                'must_change_password' => true,
                 'status' => 'Active',
             ]);
 
@@ -361,6 +362,7 @@ class UserImportController extends Controller
         if ($setPassword) {
             $plainPassword = 'Alth'.strtoupper(Str::random(6)).'!';
             $user->password = Hash::make($plainPassword);
+            $user->must_change_password = true;
         }
         $user->save();
 

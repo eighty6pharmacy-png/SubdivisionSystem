@@ -108,6 +108,8 @@
                 $monthsLeft = ($dp->monthly_amortization > 0 && $dp->balance > 0)
                     ? (int) ceil($dp->balance / $dp->monthly_amortization)
                     : 0;
+                $dpMaxPayable = round((float) $dp->balance + (float) $penaltyDue, 2);
+                $dpLatestBt = \App\Models\BankTransferReceipt::where('downpayment_id', $dp->id)->latest('id')->first();
             @endphp
 
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; margin-bottom: 20px;">
@@ -147,10 +149,35 @@
                     </div>
 
                     @if($dp->balance > 0)
-                    <div style="margin-top: 20px;">
+                    <div style="margin-top: 20px; display: flex; flex-direction: column; gap: 10px;">
                         <button id="payDpBtn_{{ $dp->id }}" class="btn btn-primary" style="width: 100%; padding: 14px; font-weight: 700; background: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%); cursor: pointer; border: none; border-radius: 12px; color: #fff; font-size: 14px; box-shadow: 0 4px 12px rgba(37,99,235,0.25); transition: transform 0.15s, opacity 0.15s;" onmouseover="this.style.opacity='0.94'" onmouseout="this.style.opacity='1'" onclick="payDownpayment('{{ $dp->id }}')">
                             Pay ₱{{ number_format($payNow, 2) }} Online
                         </button>
+                        @if($dpLatestBt && $dpLatestBt->status === 'pending')
+                            <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 12px 14px;">
+                                <div style="font-size: 11px; font-weight: 800; color: #b45309; text-transform: uppercase;">Bank Transfer Pending Verification</div>
+                                <div style="font-size: 12px; color: #78350f; margin-top: 3px;">
+                                    ₱{{ number_format((float) $dpLatestBt->amount, 2) }} via {{ $dpLatestBt->bank_name }} (Ref: {{ $dpLatestBt->reference_number }})
+                                </div>
+                                <button type="button"
+                                    onclick="openSubmittedReceiptModal(@js($dpLatestBt->receipt_url), {{ $dpLatestBt->is_pdf ? 'true' : 'false' }}, @js($dpLatestBt->reference_number), @js($dpLatestBt->bank_name), {{ (float) $dpLatestBt->amount }}, @js($dpLatestBt->created_at?->timezone(config('app.timezone', 'Asia/Manila'))->format('M d, Y h:i A')))"
+                                    style="margin-top: 8px; width: 100%; background: #ffffff; border: 1px solid #f59e0b; color: #b45309; font-size: 12px; font-weight: 700; padding: 7px 12px; border-radius: 8px; cursor: pointer;">
+                                    View Submitted Receipt
+                                </button>
+                            </div>
+                        @else
+                            <button type="button"
+                                onclick="openBankTransferModal({ endpoint: '/buyer/api/downpayment/bank-transfer', targetField: 'downpayment_id', targetId: '{{ $dp->id }}', title: 'Downpayment', defaultAmount: {{ round($payNow, 2) }}, maxAmount: {{ $dpMaxPayable }} })"
+                                style="width: 100%; padding: 12px 16px; font-weight: 700; border: 1.5px solid #047857; color: #047857; background: #ecfdf5; border-radius: 12px; cursor: pointer; font-size: 13.5px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;">
+                                <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                                Upload Bank Transfer Receipt
+                            </button>
+                            @if($dpLatestBt && $dpLatestBt->status === 'rejected')
+                                <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 9px 12px; font-size: 11.5px; color: #b91c1c;">
+                                    <strong>Previous receipt rejected:</strong> {{ $dpLatestBt->rejection_reason }}
+                                </div>
+                            @endif
+                        @endif
                     </div>
                     @endif
                 </div>
@@ -477,4 +504,5 @@
         </div>
     </div>
 </div>
+@include('partials.bank-transfer-upload-modal')
 @endsection

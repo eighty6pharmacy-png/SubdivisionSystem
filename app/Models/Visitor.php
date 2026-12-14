@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Visitor extends Model
 {
@@ -52,5 +53,10 @@ class Visitor extends Model
     public function guardUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'guard_id');
+    }
+
+    public function locationLogs(): HasMany
+    {
+        return $this->hasMany(VisitorLocationLog::class, 'visitor_id')->orderBy('recorded_at');
     }
 }

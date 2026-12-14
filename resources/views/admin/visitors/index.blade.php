@@ -106,6 +106,8 @@
     </div>
 </div>
 
+@include('partials.visitor-location-audit-modal')
+
 <script>
     let visitorPagination = null;
 
@@ -242,12 +244,14 @@
                     tr.dataset.statusCat = 'entered';
                     statusBadge = `<span class="badge" style="background: #e0e7ff; color: #4f46e5; padding: 4px 12px; border-radius: 20px; font-weight: 700; font-size: 11px;">ENTERED GATE</span>`;
                     codeDisplay = `<span style="color:#4f46e5; font-family:monospace; font-size:16px; font-weight:800; letter-spacing:2px;">${v.pin || 'USED'}</span>`;
-                    actionHtml = `<span style="font-size: 12px; color: #4f46e5; font-weight: 700;">Entered Gate ✓</span><br><span style="font-size:10px; color:#64748b; font-weight:700;">${v.arrival_time || ''}</span>`;
+                    const gpsCountBadge = v.location_logs_count > 0 ? ` (${v.location_logs_count})` : '';
+                    actionHtml = `<span style="font-size: 12px; color: #4f46e5; font-weight: 700;">Entered Gate ✓</span><br><span style="font-size:10px; color:#64748b; font-weight:700;">${v.arrival_time || ''}</span><div style="margin-top:6px;"><button type="button" onclick="openVisitorLocationAuditModal(${v.db_id})" style="padding: 4px 9px; font-size: 11px; font-weight: 700; border-radius: 6px; border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8; cursor: pointer;">GPS Audit${gpsCountBadge}</button></div>`;
                 } else if (v.status === 'Exited') {
                     tr.dataset.statusCat = 'exited';
                     statusBadge = `<span class="badge" style="background: #f1f5f9; color: #475569; padding: 4px 12px; border-radius: 20px; font-weight: 700; font-size: 11px;">EXITED GATE</span>`;
                     codeDisplay = `<span style="color:#64748b; font-family:monospace; font-size:14px; font-weight:700;">${v.pin || 'USED'}</span>`;
-                    actionHtml = `<span style="font-size: 12px; color: #64748b; font-weight: 700;">Exited Gate</span>${v.arrival_time ? `<br><span style="font-size:10px; color:#10b981; font-weight:700;">In: ${v.arrival_time}</span>` : ''}${v.left_house_at ? `<br><span style="font-size:10px; color:#d97706; font-weight:700;">Left House: ${v.left_house_at}</span>` : ''}${v.exit_time ? `<br><span style="font-size:10px; color:#64748b; font-weight:700;">Out: ${v.exit_time}</span>` : ''}`;
+                    const gpsCountBadge = v.location_logs_count > 0 ? ` (${v.location_logs_count})` : '';
+                    actionHtml = `<span style="font-size: 12px; color: #64748b; font-weight: 700;">Exited Gate</span>${v.arrival_time ? `<br><span style="font-size:10px; color:#10b981; font-weight:700;">In: ${v.arrival_time}</span>` : ''}${v.left_house_at ? `<br><span style="font-size:10px; color:#d97706; font-weight:700;">Left House: ${v.left_house_at}</span>` : ''}${v.exit_time ? `<br><span style="font-size:10px; color:#64748b; font-weight:700;">Out: ${v.exit_time}</span>` : ''}<div style="margin-top:6px;"><button type="button" onclick="openVisitorLocationAuditModal(${v.db_id})" style="padding: 4px 9px; font-size: 11px; font-weight: 700; border-radius: 6px; border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8; cursor: pointer;">GPS Audit${gpsCountBadge}</button></div>`;
                 } else if (v.status === 'Expired') {
                     tr.dataset.statusCat = 'rejected';
                     statusBadge = `<span class="badge" style="background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; padding: 4px 12px; border-radius: 20px; font-weight: 700; font-size: 11px;">EXPIRED</span>`;

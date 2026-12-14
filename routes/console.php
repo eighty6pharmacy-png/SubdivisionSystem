@@ -20,3 +20,14 @@ Schedule::call(function () {
 Schedule::call(function () {
     archiveOldAnnouncements();
 })->daily();
+
+Artisan::command('visitors:prune-location-logs {--days=90 : Retention window in days}', function () {
+    $days = max(1, (int) $this->option('days'));
+    $cutoff = now()->subDays($days);
+    $deleted = \App\Models\VisitorLocationLog::where('recorded_at', '<', $cutoff)->delete();
+    $this->info("Pruned {$deleted} visitor location log(s) older than {$days} days.");
+    Log::info("Pruned {$deleted} visitor location log(s) older than {$days} days.");
+})->purpose('Delete visitor GPS audit logs older than the configured retention period');
+
+Schedule::command('visitors:prune-location-logs --days=' . max(1, (int) env('VISITOR_LOCATION_RETENTION_DAYS', 90)))
+    ->dailyAt('02:30');

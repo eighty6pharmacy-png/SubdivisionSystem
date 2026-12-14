@@ -455,6 +455,33 @@
 
         let dbLots = {};
 
+        function maskReserverName(fullName) {
+            if (!fullName || typeof fullName !== 'string') return fullName || '';
+            return fullName
+                .trim()
+                .split(/\s+/)
+                .map((word, index) => {
+                    if (!word) return '';
+                    const upper = word.toUpperCase();
+                    if (upper.length <= 1) return upper;
+                    const visibleCount = index === 0 ? (upper.length > 2 ? 2 : 1) : 1;
+                    return upper.slice(0, visibleCount) + '*'.repeat(upper.length - visibleCount);
+                })
+                .join(' ');
+        }
+
+        function getTooltipOwnerLabel(lot) {
+            const owner = (lot && lot.owner) ? String(lot.owner) : 'Unassigned';
+            const reservedMatch = owner.match(/^Reserved\s*\((.+)\)$/i);
+            if (reservedMatch) {
+                return `Reserved (${maskReserverName(reservedMatch[1])})`;
+            }
+            if (lot && lot.status === 'Reserved' && owner !== 'Reserved' && owner !== 'Unassigned') {
+                return maskReserverName(owner);
+            }
+            return owner;
+        }
+
         function getLotStyle(feature) {
             const b = feature.properties.block_num;
             const l = feature.properties.lot_number;
@@ -591,7 +618,7 @@
                                 const key = `B${b} L${l}`;
                                 const initialLot = dbLots[key] || { owner: 'Unassigned', status: 'Vacant Lot', electricity_status: 'unpaid', water_status: 'unpaid', id: null, user_id: null, block: b, lot_number: l };
 
-                                layer.bindTooltip(`Block ${b}, Lot ${l} - ${initialLot.owner}`);
+                                layer.bindTooltip(`Block ${b}, Lot ${l} - ${getTooltipOwnerLabel(initialLot)}`);
                                 layer.on('click', () => {
                                     const currentLot = dbLots[key] || initialLot;
                                     selectLot(key, currentLot);
