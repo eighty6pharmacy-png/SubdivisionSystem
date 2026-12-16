@@ -400,7 +400,7 @@
             </div>
 
             <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; padding: 14px; margin-top: 12px; font-weight: 700; border-radius: 12px;">
-                Finalize Registration
+                Registration
             </button>
         </form>
     </div>
