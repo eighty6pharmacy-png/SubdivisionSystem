@@ -616,6 +616,7 @@ Route::post('/api/visitor/location', [\App\Http\Controllers\VisitorController::c
 Route::middleware(['auth'])->group(function () {
     Route::get('/api/visitors', [\App\Http\Controllers\VisitorController::class, 'index']);
     Route::get('/api/visitors/{id}/location-logs', [\App\Http\Controllers\VisitorController::class, 'locationLogs']);
+    Route::get('/api/visitors/{id}/location-logs/report-pdf', [\App\Http\Controllers\VisitorController::class, 'locationAuditReportPdf'])->name('visitors.location-audit.report.pdf');
     Route::get('/api/guard/live-visitors', [\App\Http\Controllers\VisitorController::class, 'getLiveVisitors']);
     Route::post('/api/visitors', [\App\Http\Controllers\VisitorController::class, 'store']);
     Route::put('/api/visitors/{id}/approve', [\App\Http\Controllers\VisitorController::class, 'approve']);

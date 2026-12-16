@@ -9,8 +9,9 @@
             </div>
             <div style="display: flex; align-items: center; gap: 8px;">
                 <span id="auditLogCountBadge" style="font-size: 11px; font-weight: 800; background: #eff6ff; color: #1d4ed8; padding: 5px 10px; border-radius: 20px;">0 points</span>
-                <button type="button" id="auditExportCsvBtn" onclick="exportVisitorAuditCsv()" class="btn btn-outline" style="background: #fff; border: 1px solid #cbd5e1; padding: 7px 12px; font-size: 12px; font-weight: 700; border-radius: 8px; cursor: pointer; color: #334155; display: none;">
-                    Export CSV
+                <button type="button" id="auditGenerateReportBtn" onclick="openVisitorAuditReportModal()" class="btn btn-outline" style="background: #fff; border: 1px solid #0284c7; padding: 7px 13px; font-size: 12px; font-weight: 700; border-radius: 8px; cursor: pointer; color: #0284c7; display: none; align-items: center; gap: 6px;">
+                    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    Generate Report
                 </button>
                 <button type="button" onclick="closeVisitorLocationAuditModal()" class="btn btn-outline" style="background: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 14px; font-size: 12px; font-weight: 700; border-radius: 8px; cursor: pointer; color: #334155;">
                     Close
@@ -191,13 +192,13 @@
         const subtitleEl = document.getElementById('auditModalSubtitle');
         const badgeEl = document.getElementById('auditLogCountBadge');
         const tbody = document.getElementById('visitorAuditTableBody');
-        const csvBtn = document.getElementById('auditExportCsvBtn');
+        const reportBtn = document.getElementById('auditGenerateReportBtn');
 
         modal.style.display = 'flex';
         titleEl.textContent = 'GPS Location Audit Trail';
         subtitleEl.textContent = 'Loading coordinate history...';
         badgeEl.textContent = '...';
-        csvBtn.style.display = 'none';
+        if (reportBtn) reportBtn.style.display = 'none';
         tbody.innerHTML = '<tr><td colspan="4" style="padding: 28px; text-align: center; color: #94a3b8; font-weight: 600;">Loading location logs...</td></tr>';
 
         try {
@@ -235,7 +236,7 @@
                 return;
             }
 
-            csvBtn.style.display = 'inline-flex';
+            if (reportBtn) reportBtn.style.display = 'inline-flex';
             const latLngs = [];
             tbody.innerHTML = '';
 
@@ -299,35 +300,63 @@
         if (modal) modal.style.display = 'none';
     };
 
-    window.exportVisitorAuditCsv = function () {
-        if (!currentAuditData || !currentAuditData.logs || !currentAuditData.logs.length) return;
-        const v = currentAuditData.visitor || {};
-        const rows = [
-            ['#', 'Visitor', 'Date', 'Time', 'ISO Timestamp', 'Event', 'At Destination', 'Latitude', 'Longitude']
-        ];
-        currentAuditData.logs.forEach((log, idx) => {
-            rows.push([
-                idx + 1,
-                `"${(v.visitor_name || '').replace(/"/g, '""')}"`,
-                `"${log.date_formatted}"`,
-                `"${log.time_formatted}"`,
-                `"${log.recorded_at || ''}"`,
-                `"${log.event_type}"`,
-                log.is_at_destination ? 'Yes' : 'No',
-                log.lat.toFixed(8),
-                log.lng.toFixed(8),
-            ]);
-        });
-        const csvContent = rows.map(r => r.join(',')).join('\n');
-        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `visitor-${v.id || 'audit'}-gps-logs.csv`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
+    window.openVisitorAuditReportModal = function () {
+        if (!currentAuditData || !currentAuditData.visitor || !currentAuditData.visitor.id) return;
+        const v = currentAuditData.visitor;
+        const baseUrl = `/api/visitors/${encodeURIComponent(v.id)}/location-logs/report-pdf`;
+
+        const titleEl = document.getElementById('auditReportModalTitle');
+        const frame = document.getElementById('visitorAuditReportPdfFrame');
+        const dlBtn = document.getElementById('visitorAuditReportDownloadBtn');
+        const reportModal = document.getElementById('visitorAuditReportModal');
+
+        if (titleEl) titleEl.textContent = `GPS Audit Report — ${v.visitor_name || 'Visitor'}`;
+        if (frame) frame.src = baseUrl;
+        if (dlBtn) dlBtn.href = `${baseUrl}?download=1`;
+        if (reportModal) reportModal.style.display = 'flex';
+    };
+
+    window.closeVisitorAuditReportModal = function () {
+        const reportModal = document.getElementById('visitorAuditReportModal');
+        const frame = document.getElementById('visitorAuditReportPdfFrame');
+        if (reportModal) reportModal.style.display = 'none';
+        if (frame) frame.src = 'about:blank';
+    };
+
+    window.printVisitorAuditReportFrame = function () {
+        const frame = document.getElementById('visitorAuditReportPdfFrame');
+        if (frame && frame.contentWindow) {
+            frame.contentWindow.focus();
+            frame.contentWindow.print();
+        }
     };
 })();
 </script>
+
+<!-- Official Visitor GPS Audit PDF Report Preview Modal (View First) -->
+<div id="visitorAuditReportModal" class="bill-modal" style="display: none; position: fixed; inset: 0; align-items: center; justify-content: center; z-index: 2300; background: rgba(15,23,42,0.75); backdrop-filter: blur(8px); padding: 20px;">
+    <div class="bill-modal-content" style="max-width: 1040px; width: 95%; max-height: 94vh; overflow: hidden; padding: 20px 24px; border-radius: 20px; background: #ffffff; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.4); display: flex; flex-direction: column;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0;">
+            <div>
+                <h3 id="auditReportModalTitle" style="margin: 0; font-size: 17px; font-weight: 800; color: #0f172a;">GPS Audit Report</h3>
+                <div style="font-size: 12px; color: #64748b; margin-top: 2px; font-weight: 600;">Official Althesa Village Subdivision GPS Coordinate Audit Document</div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <a id="visitorAuditReportDownloadBtn" href="#" class="btn btn-primary" style="background: #0284c7; border: none; padding: 8px 16px; font-size: 12px; font-weight: 700; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: #fff;">
+                    <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                    Download PDF
+                </a>
+                <button type="button" class="btn btn-outline" onclick="printVisitorAuditReportFrame()" style="background: #fff; border: 1px solid #cbd5e1; padding: 8px 14px; font-size: 12px; font-weight: 700; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #334155;">
+                    <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+                    Print
+                </button>
+                <button type="button" class="btn btn-outline" onclick="closeVisitorAuditReportModal()" style="background: #f1f5f9; border: 1px solid #cbd5e1; padding: 8px 14px; font-size: 12px; font-weight: 600; border-radius: 8px; cursor: pointer; color: #334155;">
+                    ✕ Close
+                </button>
+            </div>
+        </div>
+        <div style="flex: 1; min-height: 0; width: 100%;">
+            <iframe id="visitorAuditReportPdfFrame" src="about:blank" style="width: 100%; height: 76vh; border: 1px solid #e2e8f0; border-radius: 10px; background: #525659;"></iframe>
+        </div>
+    </div>
+</div>

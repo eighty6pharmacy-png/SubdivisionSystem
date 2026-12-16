@@ -23,10 +23,6 @@
                 <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="margin-right: 6px;"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 Generate Report
             </button>
-            <button id="exportPdfBtn" class="btn btn-outline" style="font-size: 13px; padding: 10px 18px; background: #fff;">
-                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="margin-right: 6px;"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-                Quick Export
-            </button>
         </div>
     </div>
 
@@ -400,40 +396,6 @@
         });
     }
 
-    document.getElementById('exportPdfBtn').addEventListener('click', function() {
-        const doc = new jsPDF('landscape');
-        
-        const dateStr = new Date().toISOString().split('T')[0];
-        
-        doc.setFontSize(16);
-        doc.text("Admin Visitor Approvals Log - " + dateStr, 14, 15);
-        
-        const headers = [['Request ID', 'Host', 'Visitor', 'Visit Date', 'Validated By', 'Status', 'Code']];
-        const data = [];
-        
-        document.querySelectorAll('.visitor-req-row').forEach(row => {
-            const rowData = [];
-            row.querySelectorAll('td').forEach((td, index) => {
-                // skip Actions column (index 7)
-                if (index < 7) {
-                    rowData.push(td.innerText.trim().replace(/\n/g, ' - '));
-                }
-            });
-            data.push(rowData);
-        });
-        
-        doc.autoTable({
-            head: headers,
-            body: data,
-            startY: 25,
-            theme: 'grid',
-            headStyles: { fillColor: [5, 150, 105] },
-            styles: { fontSize: 9, cellPadding: 3 }
-        });
-        
-        doc.save('Admin-Visitor-Log-' + dateStr + '.pdf');
-    });
-
     function openVisitorReportModal() {
         const curStatus = document.getElementById('visitorStatusFilter')?.value || 'all';
         const curDate = document.getElementById('visitorDateFilter')?.value || 'all';
@@ -472,8 +434,6 @@
         }
     }
 </script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/1.5.3/jspdf.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.6/jspdf.plugin.autotable.min.js"></script>
 
 <!-- Official Visitor Access PDF Report Modal -->
 <div id="visitorReportModal" class="bill-modal" style="display: none; align-items: center; justify-content: center; z-index: 2100; background: rgba(15,23,42,0.7); backdrop-filter: blur(8px); padding: 20px;">

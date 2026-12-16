@@ -851,6 +851,91 @@ class VisitorController extends Controller
         ]);
     }
 
+    // Admin & Guard: Generate PDF Report for a Visitor's GPS Audit Trail (stream inline for view-first preview, or download)
+    public function locationAuditReportPdf(Request $request, $id)
+    {
+        if (!auth()->check() || !auth()->user()->hasAnyRole(['Admin', 'Security Guard'])) {
+            abort(403, 'Unauthorized');
+        }
+
+        $visitor = Visitor::with('host.lots')->findOrFail($id);
+        $tz = config('app.timezone', 'Asia/Manila');
+        $download = $request->boolean('download');
+
+        $destination = 'Main Gate / Subdivision';
+        if ($visitor->host && $visitor->host->lots->count() > 0) {
+            $lot = $visitor->host->lots->first();
+            $destination = 'Block ' . $lot->block . ', Lot ' . $lot->lot_number;
+        } elseif ($visitor->host_name) {
+            $destination = $visitor->host_name;
+        }
+
+        $eventLabels = [
+            'entry'         => 'First Ping (Entered)',
+            'movement'      => 'Moved',
+            'gps_off'       => 'GPS Off (Signal Lost)',
+            'heartbeat'     => 'Stationary',
+            'arrived_house' => 'Arrived at House',
+            'left_house'    => 'Left House',
+            'exit'          => 'Exited Gate',
+        ];
+
+        $logs = VisitorLocationLog::where('visitor_id', $visitor->id)
+            ->orderBy('recorded_at')
+            ->orderBy('id')
+            ->get()
+            ->map(function (VisitorLocationLog $log) use ($tz, $eventLabels) {
+                $dt = $log->recorded_at?->copy()->setTimezone($tz);
+                return [
+                    'id'                => $log->id,
+                    'lat'               => (float) $log->lat,
+                    'lng'               => (float) $log->lng,
+                    'event_type'        => $log->event_type,
+                    'event_label'       => $eventLabels[$log->event_type] ?? ucfirst(str_replace('_', ' ', (string) $log->event_type)),
+                    'is_at_destination' => (bool) $log->is_at_destination,
+                    'date_formatted'    => $dt ? $dt->format('M d, Y') : 'N/A',
+                    'time_formatted'    => $dt ? $dt->format('h:i:s A') : 'N/A',
+                ];
+            })
+            ->values()
+            ->toArray();
+
+        $stats = [
+            'total_points' => count($logs),
+            'movements'    => collect($logs)->where('event_type', 'movement')->count(),
+            'gps_off'      => collect($logs)->where('event_type', 'gps_off')->count(),
+            'stationary'   => collect($logs)->where('event_type', 'heartbeat')->count(),
+        ];
+
+        $visitorInfo = [
+            'id'               => $visitor->id,
+            'visitor_name'     => $visitor->visitor_name,
+            'host_name'        => $visitor->host?->name ?? ($visitor->host_name ?: 'Subdivision Resident'),
+            'destination'      => $destination,
+            'status'           => $visitor->status,
+            'purpose'          => $visitor->purpose ?: '—',
+            'plate_number'     => $visitor->plate_number ?: 'N/A',
+            'guard_name'       => $visitor->guard_name ?: 'Gate Guard',
+            'arrival_time'     => $visitor->arrival_time ?: '—',
+            'house_arrived_at' => $visitor->house_arrived_at ?: '—',
+            'left_house_at'    => $visitor->left_house_at ?: '—',
+            'exit_time'        => $visitor->exit_time ?: '—',
+        ];
+
+        $pdf = app('dompdf.wrapper');
+        $pdf->setPaper('a4', 'portrait');
+        $pdf->loadView('admin.visitors.location_audit_pdf', [
+            'visitor'     => $visitorInfo,
+            'logs'        => $logs,
+            'stats'       => $stats,
+            'generatedAt' => now($tz)->format('F d, Y - h:i A'),
+            'refNo'       => 'REP-GPS-' . $visitor->id . '-' . now($tz)->format('Ymd-His'),
+        ]);
+
+        $fileName = 'Visitor_' . $visitor->id . '_GPS_Audit_Report_' . now($tz)->format('Y-m-d') . '.pdf';
+        return $download ? $pdf->download($fileName) : $pdf->stream($fileName);
+    }
+
     // Shared PDF Report for Admin & Guard Visitor History
     public function reportPdf(Request $request)
     {
