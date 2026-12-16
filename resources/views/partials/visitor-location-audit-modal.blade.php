@@ -80,6 +80,7 @@
     const EVENT_META = {
         entry:         { label: 'First Ping',    color: '#16a34a', bg: '#dcfce7' },
         movement:      { label: 'Moved',         color: '#2563eb', bg: '#dbeafe' },
+        gps_off:       { label: 'GPS Off',       color: '#ea580c', bg: '#ffedd5' },
         heartbeat:     { label: 'Stationary',    color: '#475569', bg: '#f1f5f9' },
         arrived_house: { label: 'Arrived House', color: '#0d9488', bg: '#ccfbf1' },
         left_house:    { label: 'Left House',    color: '#d97706', bg: '#fef3c7' },
@@ -244,7 +245,7 @@
                 latLngs.push(coord);
 
                 const marker = L.circleMarker(coord, {
-                    radius: (idx === 0 || idx === logs.length - 1 || log.event_type === 'arrived_house' || log.event_type === 'left_house') ? 8 : 6,
+                    radius: (idx === 0 || idx === logs.length - 1 || log.event_type === 'arrived_house' || log.event_type === 'left_house' || log.event_type === 'gps_off') ? 8 : 6,
                     color: '#ffffff',
                     weight: 2.5,
                     fillColor: meta.color,
@@ -282,7 +283,6 @@
             });
 
             if (latLngs.length > 1) {
-                L.polyline(latLngs, { color: '#2563eb', weight: 4, opacity: 0.9, dashArray: '8, 6' }).addTo(auditLayerGroup);
                 auditMap.fitBounds(L.latLngBounds(latLngs), { padding: [36, 36], maxZoom: 19 });
             } else {
                 auditMap.setView(latLngs[0], 18);

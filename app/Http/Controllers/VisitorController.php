@@ -13,6 +13,7 @@ class VisitorController extends Controller
 {
     private const LOCATION_LOG_MIN_METERS = 12.0;
     private const LOCATION_LOG_HEARTBEAT_SECONDS = 180;
+    private const LOCATION_LOG_GPS_OFF_SECONDS = 30;
 
     // For Admin / Guard viewing all visitors, or Resident viewing their own
     public function index()
@@ -643,6 +644,23 @@ class VisitorController extends Controller
 
         $movedMeters = $this->haversineMeters((float) $lastLog->lat, (float) $lastLog->lng, $lat, $lng);
         $elapsedSeconds = $lastLog->recorded_at ? $lastLog->recorded_at->diffInSeconds($now) : self::LOCATION_LOG_HEARTBEAT_SECONDS;
+
+        // If visitor was en route (not yet at destination) and went >= 30s without a ping, log the GPS Off dropout
+        if (
+            !$lastLog->is_at_destination
+            && $lastLog->event_type !== 'gps_off'
+            && $lastLog->recorded_at
+            && $elapsedSeconds >= self::LOCATION_LOG_GPS_OFF_SECONDS
+        ) {
+            VisitorLocationLog::create([
+                'visitor_id' => $visitor->id,
+                'lat' => (float) $lastLog->lat,
+                'lng' => (float) $lastLog->lng,
+                'event_type' => 'gps_off',
+                'is_at_destination' => false,
+                'recorded_at' => $lastLog->recorded_at->copy()->addSeconds(self::LOCATION_LOG_GPS_OFF_SECONDS),
+            ]);
+        }
 
         if ($movedMeters >= self::LOCATION_LOG_MIN_METERS) {
             VisitorLocationLog::create([
