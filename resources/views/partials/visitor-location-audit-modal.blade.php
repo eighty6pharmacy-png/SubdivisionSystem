@@ -68,9 +68,14 @@
 <script>
 (function () {
     let auditMap = null;
+    let auditMapInitPromise = null;
     let auditLayerGroup = null;
     let auditMarkers = [];
     let currentAuditData = null;
+
+    const SUBDIVISION_CENTER = [13.5453, 123.2568];
+    const GIS_DIJKSTRA_URL = @json(asset('js/dijkstra.js') . '?v=' . filemtime(public_path('js/dijkstra.js')));
+    const GIS_MAP_URL = @json(asset('js/gis-map.js') . '?v=' . filemtime(public_path('js/gis-map.js')));
 
     const EVENT_META = {
         entry:         { label: 'First Ping',    color: '#16a34a', bg: '#dcfce7' },
@@ -81,44 +86,102 @@
         exit:          { label: 'Exited Gate',   color: '#dc2626', bg: '#fee2e2' },
     };
 
-    function ensureLeafletLoaded() {
+    function loadScriptOnce(id, src, isReadyFn) {
         return new Promise((resolve, reject) => {
-            if (window.L) {
-                resolve(window.L);
+            if (typeof isReadyFn === 'function' && isReadyFn()) {
+                resolve();
                 return;
             }
-            if (!document.getElementById('leaflet-audit-css')) {
-                const link = document.createElement('link');
-                link.id = 'leaflet-audit-css';
-                link.rel = 'stylesheet';
-                link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-                document.head.appendChild(link);
-            }
-            const existingScript = document.getElementById('leaflet-audit-js');
-            if (existingScript) {
-                existingScript.addEventListener('load', () => resolve(window.L));
-                existingScript.addEventListener('error', reject);
+            const existing = document.getElementById(id);
+            if (existing) {
+                if (existing.dataset.loaded === 'true') {
+                    resolve();
+                    return;
+                }
+                existing.addEventListener('load', () => resolve(), { once: true });
+                existing.addEventListener('error', reject, { once: true });
                 return;
             }
             const script = document.createElement('script');
-            script.id = 'leaflet-audit-js';
-            script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-            script.onload = () => resolve(window.L);
+            script.id = id;
+            script.src = src;
+            script.onload = () => {
+                script.dataset.loaded = 'true';
+                resolve();
+            };
             script.onerror = reject;
             document.head.appendChild(script);
         });
     }
 
-    function initAuditMap() {
-        if (!auditMap) {
-            auditMap = L.map('visitorAuditMap', { zoomControl: true }).setView([13.5450, 123.2569], 17);
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                maxZoom: 20,
-                attribution: '&copy; OpenStreetMap'
-            }).addTo(auditMap);
-            auditLayerGroup = L.layerGroup().addTo(auditMap);
+    async function ensureAuditMapDependenciesLoaded() {
+        if (!document.getElementById('leaflet-audit-css') && !document.querySelector('link[href*="leaflet.css"]')) {
+            const link = document.createElement('link');
+            link.id = 'leaflet-audit-css';
+            link.rel = 'stylesheet';
+            link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+            document.head.appendChild(link);
         }
-        setTimeout(() => auditMap && auditMap.invalidateSize(), 120);
+
+        await loadScriptOnce('leaflet-audit-js', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', () => !!window.L);
+
+        // Load leaflet-rotate, dijkstra, and Althesa Subdivision GIS map script
+        await loadScriptOnce(
+            'leaflet-rotate-audit-js',
+            'https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate.js',
+            () => !!(window.L && window.L.Map && window.L.Map.prototype && typeof window.L.Map.prototype.setBearing === 'function')
+        ).catch(() => {});
+
+        await loadScriptOnce(
+            'dijkstra-audit-js',
+            GIS_DIJKSTRA_URL,
+            () => typeof window.SubdivisionGraph !== 'undefined' || typeof window.findShortestPath === 'function'
+        ).catch(() => {});
+
+        await loadScriptOnce(
+            'gis-map-audit-js',
+            GIS_MAP_URL,
+            () => typeof window.initGISMap === 'function'
+        ).catch(() => {});
+    }
+
+    async function initAuditMap() {
+        if (auditMap) {
+            setTimeout(() => auditMap && auditMap.invalidateSize(), 150);
+            return auditMap;
+        }
+        if (auditMapInitPromise) {
+            return auditMapInitPromise;
+        }
+
+        auditMapInitPromise = (async () => {
+            if (typeof window.initGISMap === 'function') {
+                auditMap = await window.initGISMap('visitorAuditMap', {
+                    interactive: true,
+                    showRouting: false,
+                    showCalibration: false,
+                    liveNavigation: false,
+                    bearing: -125.35
+                });
+            } else {
+                auditMap = L.map('visitorAuditMap', { zoomControl: true }).setView(SUBDIVISION_CENTER, 17);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 20,
+                    attribution: '&copy; OpenStreetMap'
+                }).addTo(auditMap);
+            }
+
+            auditLayerGroup = L.layerGroup().addTo(auditMap);
+            setTimeout(() => auditMap && auditMap.invalidateSize(), 180);
+            return auditMap;
+        })();
+
+        try {
+            return await auditMapInitPromise;
+        } catch (err) {
+            auditMapInitPromise = null;
+            throw err;
+        }
     }
 
     window.openVisitorLocationAuditModal = async function (visitorId) {
@@ -137,8 +200,8 @@
         tbody.innerHTML = '<tr><td colspan="4" style="padding: 28px; text-align: center; color: #94a3b8; font-weight: 600;">Loading location logs...</td></tr>';
 
         try {
-            await ensureLeafletLoaded();
-            initAuditMap();
+            await ensureAuditMapDependenciesLoaded();
+            await initAuditMap();
             auditLayerGroup.clearLayers();
             auditMarkers = [];
 
@@ -166,7 +229,8 @@
 
             if (!logs.length) {
                 tbody.innerHTML = '<tr><td colspan="4" style="padding: 36px 16px; text-align: center; color: #94a3b8; font-weight: 600;">No GPS coordinates recorded for this visitor yet.</td></tr>';
-                auditMap.setView([13.5450, 123.2569], 17);
+                auditMap.setView(SUBDIVISION_CENTER, 17);
+                setTimeout(() => auditMap && auditMap.invalidateSize(), 150);
                 return;
             }
 
@@ -180,11 +244,11 @@
                 latLngs.push(coord);
 
                 const marker = L.circleMarker(coord, {
-                    radius: (idx === 0 || idx === logs.length - 1 || log.event_type === 'arrived_house' || log.event_type === 'left_house') ? 7 : 5,
+                    radius: (idx === 0 || idx === logs.length - 1 || log.event_type === 'arrived_house' || log.event_type === 'left_house') ? 8 : 6,
                     color: '#ffffff',
-                    weight: 2,
+                    weight: 2.5,
                     fillColor: meta.color,
-                    fillOpacity: 0.95
+                    fillOpacity: 1
                 }).bindPopup(
                     `<div style="font-size:12px; line-height:1.4;">
                         <strong>#${idx + 1} ${meta.label}</strong><br>
@@ -218,11 +282,12 @@
             });
 
             if (latLngs.length > 1) {
-                L.polyline(latLngs, { color: '#2563eb', weight: 3, opacity: 0.75, dashArray: '6, 6' }).addTo(auditLayerGroup);
-                auditMap.fitBounds(L.latLngBounds(latLngs), { padding: [30, 30], maxZoom: 19 });
+                L.polyline(latLngs, { color: '#2563eb', weight: 4, opacity: 0.9, dashArray: '8, 6' }).addTo(auditLayerGroup);
+                auditMap.fitBounds(L.latLngBounds(latLngs), { padding: [36, 36], maxZoom: 19 });
             } else {
                 auditMap.setView(latLngs[0], 18);
             }
+            setTimeout(() => auditMap && auditMap.invalidateSize(), 150);
         } catch (err) {
             console.error(err);
             tbody.innerHTML = '<tr><td colspan="4" style="padding: 28px; text-align: center; color: #dc2626; font-weight: 600;">Could not load location audit logs.</td></tr>';

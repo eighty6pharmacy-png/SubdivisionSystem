@@ -186,7 +186,8 @@
             destinationName: ctx.destination || endNode,
             visitorName: ctx.visitor_name || 'Guest',
             showCalibration: false,
-            liveNavigation: true
+            liveNavigation: true,
+            visitorToken: ctx.access_token || null
         });
     });
 </script>

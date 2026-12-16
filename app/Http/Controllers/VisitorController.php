@@ -350,11 +350,17 @@ class VisitorController extends Controller
                 $dest = $visitor->host_name;
             }
 
+            if (empty($visitor->access_token)) {
+                $visitor->access_token = Str::random(32);
+                $visitor->save();
+            }
+
             return response()->json([
                 'success' => true,
                 'is_appointment' => false,
                 'visitor_id' => $visitor->id,
                 'db_id' => $visitor->id,
+                'access_token' => $visitor->access_token,
                 'visitor_name' => $visitor->visitor_name,
                 'host_name' => $hostName,
                 'block' => $block,
